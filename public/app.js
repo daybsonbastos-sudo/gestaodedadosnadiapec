@@ -3435,7 +3435,7 @@ async function handleSendInvite(e) {
 }
 
 // =============================================================
-// MÓDULO: ESCALA DE TRABALHO (LEGISLAÇÃO CLT - 6x1 / DSR)
+// MÓDULO: ESCALA DE TRABALHO 5x2 (LEGISLAÇÃO CLT / DSR)
 // =============================================================
 let escalaColaboradores = [];
 let escalaSalvas = [];
@@ -3468,7 +3468,7 @@ function selecionarDomingosEscala(qtd) {
     const domTxt = escalaDomingosPorMesPadrao === 2
       ? '<strong>2 domingos de folga por mês</strong>'
       : '<strong>no mínimo 1 domingo de folga por mês</strong>';
-    txtRegra.innerHTML = `<strong class="text-emerald-400">Conformidade Trabalhista Garantida:</strong> Cada colaborador recebe <strong>1 folga fixa semanal</strong> (Seg–Sáb) e ${domTxt}, respeitando o limite máximo de <strong>6 dias consecutivos trabalhados</strong> (Art. 67 CLT / OJ 410 TST) e sem conflito entre titular e substituto.`;
+    txtRegra.innerHTML = `<strong class="text-emerald-400">Legislação Escala 5x2 / CLT:</strong> Cada colaborador recebe <strong>1 folga fixa semanal</strong> (Seg–Sáb) e ${domTxt}, respeitando o descanso semanal remunerado da <strong>escala 5x2</strong> (CF Art. 7º XIII/XV, Art. 67 CLT e Lei 10.101/2000), sem exceder o limite legal de dias consecutivos e sem conflito entre titular e substituto.`;
   }
 
   renderEscalaCoberturas();
@@ -3785,7 +3785,7 @@ function renderEscalaCoberturas() {
     `;
   }).join('');
 
-  // Avisos proativos sobre limites matemáticos de cobertura
+  // Avisos proativos e sugestões de correção considerando a Escala 5x2
   const avisos = [];
   const domAlvoGlobal = escalaDomingosPorMesPadrao === 1 ? 1 : 2;
   const maxCoberturasDomingo = domAlvoGlobal === 2 ? 1 : 3;
@@ -3795,9 +3795,9 @@ function renderEscalaCoberturas() {
     const sub = validos.find(v => v.id === subId);
     if (!sub) return;
     if (qtd > 5) {
-      avisos.push(`⚠️ <strong>${escapeHtmlAttr(sub.nome)}</strong> está cobrindo <strong>${qtd} colaboradores</strong>. Como a semana tem apenas 6 dias (Seg–Sáb) e ${escapeHtmlAttr(sub.nome)} também precisa de 1 folga fixa, o máximo sem conflito semanal é <strong>5 coberturas</strong>.`);
+      avisos.push(`⚠️ <strong>Sugestão (Escala 5x2):</strong> <strong>${escapeHtmlAttr(sub.nome)}</strong> está cobrindo <strong>${qtd} colaboradores</strong>. Na semana (Seg–Sáb) há apenas 6 dias e ${escapeHtmlAttr(sub.nome)} também possui 1 folga fixa semanal. Redistribua parte dessas coberturas para outro colega (máximo de <strong>5 coberturas</strong> na semana).`);
     } else if (qtd > maxCoberturasDomingo) {
-      avisos.push(`ℹ️ <strong>${escapeHtmlAttr(sub.nome)}</strong> está cobrindo <strong>${qtd} colaboradores</strong>. Com a regra atual de <strong>${domAlvoGlobal} domingo(s)/mês</strong> (em meses de 4 domingos), o ideal sem sobreposição nos domingos é até <strong>${maxCoberturasDomingo} cobertura(s)</strong> por folguista — ou selecione "1 Domingo de folga por mês" na Etapa 3.`);
+      avisos.push(`ℹ️ <strong>Sugestão (Escala 5x2):</strong> <strong>${escapeHtmlAttr(sub.nome)}</strong> está cobrindo <strong>${qtd} colaboradores</strong>. Na escala 5x2 com <strong>${domAlvoGlobal} domingo(s) de folga/mês</strong> (ciclo de 4 domingos), cada folguista consegue cobrir sem sobreposição até <strong>${maxCoberturasDomingo} colega(s)</strong> nos domingos. Sugestão: divida a cobertura com outro colaborador ou selecione "1 Domingo de folga por mês" na Etapa 3.`);
     }
   });
 
@@ -4358,13 +4358,13 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
   });
 
   if (totalConflitosCobertura > 0) {
-    alertasCLT.push(`⚠️ Foram detectados <strong>${totalConflitosCobertura} conflito(s) de cobertura</strong> (marcados em vermelho na grade). Com <strong>${domPadrao} domingo(s)/mês</strong>, um mesmo folguista pode cobrir sem sobreposição nos domingos até <strong>${domPadrao === 2 ? 1 : 3} titular(es)</strong> por ciclo mensal (ou até 5 na semana). Ajuste os substitutos ou altere para 1 domingo/mês se necessário.`);
+    alertasCLT.push(`⚠️ <strong>Sugestão de Correção (Escala 5x2):</strong> Foram detectados <strong>${totalConflitosCobertura} conflito(s) de cobertura</strong> (marcados em vermelho). Na escala 5x2 com <strong>${domPadrao} domingo(s)/mês</strong>, cada folguista pode cobrir sem sobreposição nos domingos até <strong>${domPadrao === 2 ? 1 : 3} colega(s)</strong> (e até 5 na semana). Sugestão: redistribua os substitutos na Etapa 2, altere folgas fixas manuais iguais ou selecione "1 Domingo de folga por mês".`);
   }
   if (totalDomingosPeriodo <= 2) {
-    alertasCLT.push(`ℹ️ O período selecionado tem apenas <strong>${totalDomingosPeriodo} domingo(s)</strong> (${labelPeriodo}). Para visualizar o ciclo completo de <strong>${domPadrao} domingo(s) de folga por mês</strong>, gere escalas de <strong>1 mês (4 semanas) ou mais</strong>.`);
+    alertasCLT.push(`ℹ️ <strong>Informativo (Escala 5x2):</strong> O período selecionado tem apenas <strong>${totalDomingosPeriodo} domingo(s)</strong> (${labelPeriodo}). Para visualizar o ciclo completo da escala 5x2 com <strong>${domPadrao} domingo(s) de folga por mês</strong>, gere escalas de <strong>1 mês (4 semanas) ou mais</strong>.`);
   }
   if (maxDiasConsecutivosGlobal > 6) {
-    alertasCLT.push(`⚠️ Atenção CLT (OJ 410 TST): algum colaborador atingiu ${maxDiasConsecutivosGlobal} dias consecutivos trabalhados.`);
+    alertasCLT.push(`⚠️ <strong>Atenção Escala 5x2 / CLT:</strong> algum colaborador atingiu ${maxDiasConsecutivosGlobal} dias consecutivos trabalhados (acima do limite legal de descanso semanal remunerado). Ajuste a folga fixa semanal.`);
   }
 
   return {
@@ -4440,10 +4440,10 @@ function renderEscalaResultado() {
   if (selo) {
     if (aud.conformeTotal) {
       selo.className = 'px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/40';
-      selo.textContent = '✓ 100% CONFORME CLT';
+      selo.textContent = '✓ 100% CONFORME 5x2 / CLT';
     } else {
       selo.className = 'px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase bg-amber-500/20 text-amber-400 border border-amber-500/40';
-      selo.textContent = '⚠ ATENÇÃO: VERIFICAR CONFLITOS';
+      selo.textContent = '⚠ ATENÇÃO: VERIFICAR CONFLITOS (5x2)';
     }
   }
 
@@ -4471,7 +4471,7 @@ function renderEscalaResultado() {
   const elDomSub = document.getElementById('escalaKpiDomingosSub');
   if (elDomSub) {
     const cfgDom = esc.domingosPorMesConfig === 1 ? 1 : 2;
-    elDomSub.textContent = cfgDom === 2 ? 'Regra: 2 domingos/mês' : 'Regra: Mín. 1 domingo/mês';
+    elDomSub.textContent = cfgDom === 2 ? 'Escala 5x2: 2 domingos/mês' : 'Escala 5x2: 1 domingo/mês';
   }
 
   const elConf = document.getElementById('escalaKpiConflitos');
@@ -4563,19 +4563,19 @@ function renderEscalaGrade() {
 
         if (cell) {
           if (cell.conflito) {
-            const label = cell.tipo === 'FOLGA_DOMINGO' ? 'DOM!' : (cell.tipo === 'FOLGA_FIXA' ? 'FLG!' : 'COB!');
+            const label = cell.tipo === 'FOLGA_DOMINGO' ? 'DOM!' : (cell.tipo === 'FOLGA_FIXA' ? 'FLG!' : 'T!');
             badgeHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-red-500/25 text-red-300 border border-red-500/60 font-black text-[9px]">${label}</span>`;
             titleTxt = `CONFLITO em ${formatBRDate(d.data)}: ${cell.conflito}`;
           } else if (cell.tipo === 'FOLGA_DOMINGO') {
             badgeHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-300 border border-sky-500/40 font-black text-[9px]">DOM</span>`;
-            titleTxt = `${col.nome} — Folga de Domingo (CLT) em ${formatBRDate(d.data)}${col.cobertoPorNome ? ' | Coberto por: ' + col.cobertoPorNome : ''}`;
+            titleTxt = `${col.nome} — Domingo de Folga (Escala 5x2 / CLT) em ${formatBRDate(d.data)}${col.cobertoPorNome ? ' | Coberto por: ' + col.cobertoPorNome : ''}`;
           } else if (cell.tipo === 'FOLGA_FIXA') {
             badgeHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-black text-[9px]">FOLGA</span>`;
             titleTxt = `${col.nome} — Folga Fixa Semanal em ${formatBRDate(d.data)}${col.cobertoPorNome ? ' | Coberto por: ' + col.cobertoPorNome : ''}`;
           } else if (cell.tipo === 'COBERTURA') {
             const nomes = (cell.cobrindoNomes || []).join(', ');
-            badgeHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-black text-[9px]">COB</span>`;
-            titleTxt = `${col.nome} — Cobrindo folga de: ${nomes} (${formatBRDate(d.data)})`;
+            badgeHtml = `<span class="text-gray-300 text-[10px] font-semibold">T</span>`;
+            titleTxt = `${col.nome} — Trabalho (cobrindo folga de: ${nomes}) em ${formatBRDate(d.data)}`;
           }
         }
 
@@ -4800,15 +4800,16 @@ function exportarEscalaPDF() {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF('landscape', 'mm', 'a4');
 
-  // Página 1: Resumo da Equipe e Conformidade CLT
+  // Página 1: Resumo da Equipe e Conformidade Escala 5x2 / CLT
+  const cfgDomPdf = esc.domingosPorMesConfig === 1 ? 1 : 2;
   doc.setFontSize(14);
   doc.setTextColor(16, 185, 129);
-  doc.text('ESCALA DE TRABALHO (CLT - 6x1 / FOLGA FIXA + DOMINGO MENSAL)', 14, 14);
+  doc.text(`ESCALA DE TRABALHO 5x2 (FOLGA FIXA SEMANAL + ${cfgDomPdf} DOMINGO${cfgDomPdf > 1 ? 'S' : ''}/MÊS)`, 14, 14);
 
   doc.setFontSize(9);
   doc.setTextColor(80, 80, 80);
   doc.text(`${esc.titulo}  |  Período: ${formatBRDate(esc.dataInicio)} a ${formatBRDate(esc.dataFim)} (${esc.totalDias} dias)  |  Gerado em: ${new Date().toLocaleDateString('pt-BR')}`, 14, 20);
-  doc.text(`Auditoria CLT: Máx. Consecutivos = ${esc.auditoria?.maxDiasConsecutivos || 0} dias (Limite OJ 410 TST: 6d)  |  Domingos Distribuídos = ${esc.auditoria?.totalDomingosDistribuido || 0}  |  Conflitos = ${esc.auditoria?.totalConflitosCobertura || 0}`, 14, 25);
+  doc.text(`Auditoria Escala 5x2 / CLT: Máx. Consecutivos = ${esc.auditoria?.maxDiasConsecutivos || 0} dias (Teto DSR/CLT: 6d)  |  Domingos Distribuídos = ${esc.auditoria?.totalDomingosDistribuido || 0}  |  Conflitos = ${esc.auditoria?.totalConflitosCobertura || 0}`, 14, 25);
 
   const resumoBody = esc.resumoColaboradores.map(r => [
     r.nome,
@@ -4849,7 +4850,7 @@ function exportarEscalaPDF() {
       doc.text(`ESCALA MENSAL: ${nomeMes.toUpperCase()} / ${ano}${parteLabel}`, 14, 14);
       doc.setFontSize(8);
       doc.setTextColor(90, 90, 90);
-      doc.text('Legenda: T = Trabalho  |  FLG = Folga Fixa Semanal  |  DOM = Folga de Domingo (CLT)  |  COB = Cobrindo Folga de Colega', 14, 19);
+      doc.text('Legenda (Escala 5x2): T = Trabalho  |  FLG = Folga Fixa Semanal  |  DOM = Domingo de Folga (5x2 / CLT)', 14, 19);
 
       const head = ['Colaborador', 'Função', ...bloco.map(d => `${d.data.slice(8, 10)}\n${DIAS_SEMANA_CURTO[d.diaSemana]}`)];
       const body = esc.resumoColaboradores.map(col => [
@@ -4860,10 +4861,6 @@ function exportarEscalaPDF() {
           if (!cell) return 'T';
           if (cell.tipo === 'FOLGA_DOMINGO') return 'DOM';
           if (cell.tipo === 'FOLGA_FIXA') return 'FLG';
-          if (cell.tipo === 'COBERTURA') {
-            const primeiroNome = (cell.cobrindoNomes && cell.cobrindoNomes[0]) ? cell.cobrindoNomes[0].split(' ')[0].slice(0, 6) : '';
-            return primeiroNome ? `COB\n${primeiroNome}` : 'COB';
-          }
           return 'T';
         })
       ]);
@@ -4889,10 +4886,6 @@ function exportarEscalaPDF() {
             } else if (val === 'FLG') {
               data.cell.styles.fillColor = [209, 250, 229];
               data.cell.styles.textColor = [4, 120, 87];
-              data.cell.styles.fontStyle = 'bold';
-            } else if (val.startsWith('COB')) {
-              data.cell.styles.fillColor = [254, 243, 199];
-              data.cell.styles.textColor = [180, 83, 9];
               data.cell.styles.fontStyle = 'bold';
             }
           }

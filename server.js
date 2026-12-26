@@ -2193,7 +2193,7 @@ app.get('/api/export/excel', async (req, res) => {
 });
 
 // -------------------------------------------------------------
-// 9. MÓDULO DE ESCALA DE TRABALHO (CLT - 6x1 / FOLGA FIXA + DOMINGO)
+// 9. MÓDULO DE ESCALA DE TRABALHO 5x2 (CLT - FOLGA FIXA + DOMINGOS)
 // -------------------------------------------------------------
 const ESCALA_SYS_ID = 'sys_escala_trabalho_v1';
 
@@ -2337,7 +2337,7 @@ app.post('/api/escala/export/excel', (req, res) => {
     const diasSemanaNomes = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
     const diasCurto = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
-    // Aba 1: Resumo da Equipe e Conformidade CLT
+    // Aba 1: Resumo da Equipe e Conformidade Escala 5x2 / CLT
     const resumoRows = escala.resumoColaboradores.map(r => ({
       'Colaborador': r.nome,
       'Função': r.funcao,
@@ -2348,10 +2348,10 @@ app.post('/api/escala/export/excel', (req, res) => {
       'Total Domingos de Folga': r.totalDomingosFolga || 0,
       'Datas dos Domingos': (r.datasDomingos || []).join(', '),
       'Máx. Dias Consecutivos': r.maxDiasConsecutivos || 0,
-      'Status CLT': (r.maxDiasConsecutivos <= 6 && r.cumpreDomingoMinimo) ? 'CONFORME CLT' : 'VERIFICAR'
+      'Status Escala 5x2 / CLT': (r.maxDiasConsecutivos <= 6 && r.cumpreDomingoMinimo) ? 'CONFORME 5x2 / CLT' : 'VERIFICAR'
     }));
     const wsResumo = XLSX.utils.json_to_sheet(resumoRows);
-    XLSX.utils.book_append_sheet(wb, wsResumo, 'Resumo Equipe CLT');
+    XLSX.utils.book_append_sheet(wb, wsResumo, 'Resumo Equipe 5x2');
 
     // Agrupar dias por mês para criar uma aba por mês
     const mesesMap = {};
@@ -2379,11 +2379,9 @@ app.post('/api/escala/export/excel', (req, res) => {
           if (!cell) {
             row[header] = 'T';
           } else if (cell.tipo === 'FOLGA_DOMINGO') {
-            row[header] = 'FOLGA DOM';
+            row[header] = 'DOM';
           } else if (cell.tipo === 'FOLGA_FIXA') {
             row[header] = 'FOLGA';
-          } else if (cell.tipo === 'COBERTURA') {
-            row[header] = `COB (${cell.cobrindoNomes.join('/')})`;
           } else {
             row[header] = 'T';
           }

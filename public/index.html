@@ -359,11 +359,11 @@
             </div>
             <h3 class="text-lg font-bold text-white group-hover:text-cyan-400 transition-colors">Escala de Trabalho</h3>
             <p class="text-xs text-gray-400 mt-1.5 leading-relaxed">
-              Crie escalas de 1 semana a 6 meses conforme a CLT, com folga fixa semanal, domingo mensal e cobertura automática.
+              Crie escalas 5x2 de 1 semana a 6 meses conforme a CLT, com folga fixa semanal, 1 ou 2 domingos/mês e cobertura automática.
             </p>
           </div>
           <div class="mt-8 pt-4 border-t border-[#17201b] flex items-center justify-between text-xs text-cyan-400 font-medium">
-            <span id="cardEscalaSummary">EQUIPE & ESCALAS CLT</span>
+            <span id="cardEscalaSummary">EQUIPE & ESCALA 5x2</span>
             <i data-lucide="arrow-up-right" class="w-4 h-4 text-cyan-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"></i>
           </div>
         </div>
@@ -1214,21 +1214,21 @@
 
     </div>
 
-    <!-- VIEW 8: ESCALA DE TRABALHO (LEGISLAÇÃO CLT - 6x1 / FOLGA FIXA + DOMINGO MENSAL) -->
+    <!-- VIEW 8: ESCALA DE TRABALHO (LEGISLAÇÃO ESCALA 5x2 - CLT) -->
     <div id="view-escala" class="hidden space-y-6">
       <!-- Cabeçalho & Abas -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-cyan-500/20 text-cyan-400 border border-cyan-500/40">Legislação Trabalhista CLT</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-cyan-500/20 text-cyan-400 border border-cyan-500/40">Legislação Trabalhista • Escala 5x2</span>
             <span class="text-xs text-gray-500">•</span>
-            <span class="text-xs text-gray-400 font-medium">Art. 67 CLT • OJ 410 TST • Lei 10.101/2000</span>
+            <span class="text-xs text-gray-400 font-medium">CF Art. 7º XIII/XV • Art. 67 CLT • Lei 10.101/2000</span>
           </div>
           <h2 class="text-xl font-bold text-white flex items-center gap-2 mt-1">
             <i data-lucide="calendar-check-2" class="w-5 h-5 text-cyan-400"></i>
-            Escala de Trabalho & Controle de Folgas
+            Escala de Trabalho 5x2 & Controle de Folgas
           </h2>
-          <p class="text-xs text-gray-400 mt-0.5">Cadastre a equipe, defina quem cobre a folga de quem e gere escalas de 1 semana a 6 meses com 1 folga fixa semanal e 1 ou 2 domingos de folga por mês</p>
+          <p class="text-xs text-gray-400 mt-0.5">Cadastre a equipe, defina quem cobre a folga de quem e gere escalas 5x2 de 1 semana a 6 meses com 1 folga fixa semanal e 1 ou 2 domingos de folga por mês</p>
         </div>
 
         <div class="flex items-center gap-2">
@@ -1389,8 +1389,8 @@
               <label id="labelCheck2Dom" class="cursor-pointer flex items-start gap-3 p-3 rounded-xl border border-sky-500/50 bg-sky-500/15 transition">
                 <input type="checkbox" id="escalaCheck2Dom" checked onchange="selecionarDomingosEscala(2)" class="mt-0.5 w-4 h-4 rounded accent-sky-500 cursor-pointer">
                 <div>
-                  <div class="text-xs font-bold text-sky-300">2 Domingos de folga por mês (Padrão)</div>
-                  <div class="text-[10px] text-gray-300 mt-0.5">1 folga fixa na semana (Seg–Sáb) + 2 domingos alternados no mês (a cada 15 dias)</div>
+                  <div class="text-xs font-bold text-sky-300">2 Domingos de folga por mês (Padrão 5x2)</div>
+                  <div class="text-[10px] text-gray-300 mt-0.5">1 folga fixa na semana (Seg–Sáb) + 2 domingos alternados no mês (regime 5x2 / quinzenal)</div>
                 </div>
               </label>
 
@@ -1409,13 +1409,13 @@
             <div class="flex items-start gap-2.5 text-[11px] text-gray-300 bg-[#111915] border border-[#1d2b23] rounded-xl px-3.5 py-2.5">
               <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>
               <div id="escalaRegraResumoTexto">
-                <strong class="text-emerald-400">Conformidade Trabalhista Garantida:</strong>
-                Cada colaborador recebe <strong>1 folga fixa semanal</strong> (Seg–Sáb) e <strong>2 domingos de folga por mês</strong>, respeitando o limite máximo de <strong>6 dias consecutivos trabalhados</strong> (Art. 67 CLT / OJ 410 TST) e sem conflito entre titular e substituto.
+                <strong class="text-emerald-400">Legislação Escala 5x2 / CLT:</strong>
+                Cada colaborador recebe <strong>1 folga fixa semanal</strong> (Seg–Sáb) e <strong>2 domingos de folga por mês</strong>, respeitando o descanso semanal remunerado da <strong>escala 5x2</strong> (CF Art. 7º XIII/XV, Art. 67 CLT e Lei 10.101/2000), sem exceder o limite legal de dias consecutivos e sem conflito entre titular e substituto.
               </div>
             </div>
 
             <button type="button" onclick="gerarEscalaCLT()" class="px-6 py-3 bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-black font-black rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/60 transition shrink-0">
-              <i data-lucide="sparkles" class="w-4 h-4"></i> Gerar Escala Inteligente (CLT)
+              <i data-lucide="sparkles" class="w-4 h-4"></i> Gerar Escala 5x2 (CLT)
             </button>
           </div>
         </div>
@@ -1428,7 +1428,7 @@
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div class="flex items-center gap-2">
-                  <span id="escalaResStatusSelo" class="px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">100% CONFORME CLT</span>
+                  <span id="escalaResStatusSelo" class="px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">100% CONFORME 5x2 / CLT</span>
                   <span id="escalaResPeriodoBadge" class="text-xs text-cyan-300 font-semibold">-</span>
                 </div>
                 <h3 id="escalaResTitulo" class="text-lg font-black text-white mt-1">Escala Gerada</h3>
@@ -1447,7 +1447,7 @@
               </div>
             </div>
 
-            <!-- 4 KPIs de Auditoria CLT -->
+            <!-- 4 KPIs de Auditoria CLT / Escala 5x2 -->
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
               <div class="bg-[#091013] border border-[#18272e] rounded-xl p-3">
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Equipe & Período</span>
@@ -1457,12 +1457,12 @@
               <div class="bg-[#091013] border border-[#18272e] rounded-xl p-3">
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Máx. Dias Consecutivos</span>
                 <span id="escalaKpiMaxConsec" class="text-lg font-black text-emerald-400">6 dias</span>
-                <span class="text-[10px] text-gray-400 block">Limite OJ 410 TST: 6 dias</span>
+                <span class="text-[10px] text-gray-400 block">Escala 5x2 • Teto DSR/CLT: 6d</span>
               </div>
               <div class="bg-[#091013] border border-[#18272e] rounded-xl p-3">
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Domingos de Folga</span>
                 <span id="escalaKpiDomingos" class="text-lg font-black text-sky-400">0</span>
-                <span id="escalaKpiDomingosSub" class="text-[10px] text-sky-400/80 block">Mín. 1 dom/mês garantido</span>
+                <span id="escalaKpiDomingosSub" class="text-[10px] text-sky-400/80 block">Escala 5x2: 2 domingos/mês</span>
               </div>
               <div class="bg-[#091013] border border-[#18272e] rounded-xl p-3">
                 <span class="text-[10px] font-bold text-gray-400 uppercase block">Cobertura de Folgas</span>
@@ -1471,7 +1471,7 @@
               </div>
             </div>
 
-            <!-- Alertas / Observações da Auditoria CLT -->
+            <!-- Alertas / Observações da Auditoria 5x2 / CLT -->
             <div id="escalaAlertasCLT" class="hidden bg-amber-950/40 border border-amber-500/40 rounded-xl p-3.5 text-xs text-amber-200 space-y-1.5"></div>
           </div>
 
@@ -1483,7 +1483,7 @@
                   📅 Grade / Calendário
                 </button>
                 <button id="btnEscalaVisResumo" onclick="switchEscalaVisTab('resumo')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-400 hover:text-white transition">
-                  👥 Resumo Equipe & CLT
+                  👥 Resumo Equipe (5x2)
                 </button>
                 <button id="btnEscalaVisCoberturas" onclick="switchEscalaVisTab('coberturas')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-400 hover:text-white transition">
                   🔄 Mapa Diário de Coberturas
@@ -1499,13 +1499,12 @@
               </div>
             </div>
 
-            <!-- Legenda -->
+            <!-- Legenda Simplificada (Escala 5x2) -->
             <div class="flex flex-wrap items-center gap-3 text-[11px] bg-[#0b100d] border border-[#18221c] rounded-xl px-3.5 py-2">
-              <span class="font-bold text-gray-400 uppercase text-[10px]">Legenda:</span>
-              <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-[#18221c] text-gray-300 font-bold text-[10px]">T</span> Trabalho Normal</span>
+              <span class="font-bold text-gray-400 uppercase text-[10px]">Legenda (Escala 5x2):</span>
+              <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-[#18221c] text-gray-300 font-bold text-[10px]">T</span> Trabalho</span>
               <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-bold text-[10px]">FOLGA</span> Folga Fixa Semanal</span>
-              <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-bold text-[10px]">DOM</span> Domingo de Folga (CLT)</span>
-              <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold text-[10px]">COB</span> Cobrindo Folga de Colega (passe o mouse)</span>
+              <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-bold text-[10px]">DOM</span> Domingo de Folga (5x2 / CLT)</span>
               <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/40 font-bold text-[10px]">!</span> Conflito de Cobertura</span>
             </div>
 
