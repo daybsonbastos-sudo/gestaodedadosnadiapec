@@ -96,7 +96,7 @@ app.post('/api/auth/register', async (req, res) => {
       // O primeiro usuário é Admin com acesso total.
       // Usuários subsequentes iniciam com status 'pendente' e sem módulos liberados até o Admin atribuir
       const role = isFirstUser ? 'admin' : 'pendente';
-      const modulos = isFirstUser ? ['inicio', 'rebanho', 'importar', 'dashboard', 'embarque', 'estoque', 'admin'] : [];
+      const modulos = isFirstUser ? ['inicio', 'rebanho', 'importar', 'dashboard', 'embarque', 'estoque', 'escala', 'admin'] : [];
 
       const { data, error } = await supabaseAdmin.auth.signUp({
         email: email.toLowerCase(),
@@ -134,7 +134,7 @@ app.post('/api/auth/register', async (req, res) => {
 
   const isFirstUser = db.users.length === 0;
   const role = isFirstUser ? 'admin' : 'pendente';
-  const modulos = isFirstUser ? ['inicio', 'rebanho', 'importar', 'dashboard', 'embarque', 'estoque', 'admin'] : [];
+  const modulos = isFirstUser ? ['inicio', 'rebanho', 'importar', 'dashboard', 'embarque', 'estoque', 'escala', 'admin'] : [];
 
   const newUser = {
     id: 'user_' + Date.now(),
@@ -1755,6 +1755,9 @@ app.get('/api/dashboard/movimentacoes', async (req, res) => {
     if (dataFim) movs = movs.filter(m => m.data <= dataFim);
   }
 
+  // Excluir registros internos de configuração do sistema
+  movs = movs.filter(m => !String(m.tipo || '').startsWith('SYS_') && !String(m.id || '').startsWith('sys_'));
+
   const norm = str => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
   // Filtro por Tipo (normalizado contra acentos)
@@ -1929,6 +1932,9 @@ app.get('/api/gado/movimentacoes', async (req, res) => {
       if (dataInicio) movs = movs.filter(m => m.data >= dataInicio);
       if (dataFim) movs = movs.filter(m => m.data <= dataFim);
     }
+
+    // Excluir registros internos de configuração do sistema
+    movs = movs.filter(m => !String(m.tipo || '').startsWith('SYS_') && !String(m.id || '').startsWith('sys_'));
 
     const norm = str => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
@@ -2127,6 +2133,8 @@ app.get('/api/export/excel', async (req, res) => {
       if (dataFim) movs = movs.filter(m => m.data <= dataFim);
     }
 
+    movs = movs.filter(m => !String(m.tipo || '').startsWith('SYS_') && !String(m.id || '').startsWith('sys_'));
+
     const dataRows = movs.map(m => ({
       'Lote': m.lote,
       'Baia': m.baia,
@@ -2182,6 +2190,252 @@ app.get('/api/export/excel', async (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename=relatorio_${tipo || 'rebanho'}_${Date.now()}.xlsx`);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.send(buf);
+});
+
+// -------------------------------------------------------------
+// 9. MÓDULO DE ESCALA DE TRABALHO (CLT - 6x1 / FOLGA FIXA + DOMINGO)
+// -------------------------------------------------------------
+const ESCALA_SYS_ID = 'sys_escala_trabalho_v1';
+
+async function loadEscalaStore() {
+  let store = null;
+  if (isSupabaseConfigured && supabaseAdmin) {
+    try {
+      const { data, error } = await supabaseAdmin
+        .from('movimentacoes')
+        .select('obs')
+        .eq('id', ESCALA_SYS_ID)
+        .maybeSingle();
+      if (!error && data && data.obs) {
+        store = JSON.parse(data.obs);
+      }
+    } catch (e) {
+      console.warn('Erro ao ler escala do Supabase:', e.message);
+    }
+  }
+
+  if (!store) {
+    const db = getDb();
+    store = db.escalaTrabalho || { colaboradores: [], escalasSalvas: [] };
+  }
+
+  if (!Array.isArray(store.colaboradores)) store.colaboradores = [];
+  if (!Array.isArray(store.escalasSalvas)) store.escalasSalvas = [];
+  return store;
+}
+
+async function saveEscalaStore(store) {
+  const payload = {
+    colaboradores: Array.isArray(store.colaboradores) ? store.colaboradores : [],
+    escalasSalvas: Array.isArray(store.escalasSalvas) ? store.escalasSalvas : [],
+    updatedAt: new Date().toISOString()
+  };
+
+  if (isSupabaseConfigured && supabaseAdmin) {
+    try {
+      const { error } = await supabaseAdmin.from('movimentacoes').upsert([{
+        id: ESCALA_SYS_ID,
+        lote: 'SISTEMA',
+        baia: 'ESCALA',
+        data: '2000-01-01',
+        pedido: null,
+        tipo: 'SYS_ESCALA_CONFIG',
+        quantidade: 0,
+        categoria: 'SISTEMA',
+        obs: JSON.stringify(payload),
+        created_at: new Date().toISOString()
+      }], { onConflict: 'id' });
+      if (error) console.warn('Erro upsert escala no Supabase:', error.message);
+    } catch (e) {
+      console.warn('Falha ao salvar escala no Supabase:', e.message);
+    }
+  }
+
+  try {
+    const db = getDb();
+    db.escalaTrabalho = payload;
+    db.lastUpdate = new Date().toISOString();
+    saveDb(db);
+  } catch (e) {
+    console.warn('Erro ao salvar escala no db.json:', e.message);
+  }
+
+  return payload;
+}
+
+app.get('/api/escala/dados', async (req, res) => {
+  try {
+    const store = await loadEscalaStore();
+    res.json(store);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao carregar dados de escala: ' + err.message });
+  }
+});
+
+app.post('/api/escala/colaboradores', async (req, res) => {
+  try {
+    const { colaboradores } = req.body;
+    if (!Array.isArray(colaboradores)) {
+      return res.status(400).json({ error: 'Lista de colaboradores inválida.' });
+    }
+    const store = await loadEscalaStore();
+    store.colaboradores = colaboradores;
+    const saved = await saveEscalaStore(store);
+    res.json({ success: true, colaboradores: saved.colaboradores });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao salvar colaboradores: ' + err.message });
+  }
+});
+
+app.post('/api/escala/salvar', async (req, res) => {
+  try {
+    const { escala, colaboradores } = req.body;
+    if (!escala || !escala.id) {
+      return res.status(400).json({ error: 'Dados da escala inválidos.' });
+    }
+    const store = await loadEscalaStore();
+    if (Array.isArray(colaboradores)) {
+      store.colaboradores = colaboradores;
+    }
+    const idx = store.escalasSalvas.findIndex(e => e.id === escala.id);
+    if (idx >= 0) {
+      store.escalasSalvas[idx] = escala;
+    } else {
+      store.escalasSalvas.unshift(escala);
+    }
+    // Limitar histórico a 30 escalas mais recentes para manter payload leve
+    if (store.escalasSalvas.length > 30) {
+      store.escalasSalvas = store.escalasSalvas.slice(0, 30);
+    }
+    const saved = await saveEscalaStore(store);
+    res.json({ success: true, escala, escalasSalvas: saved.escalasSalvas });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao salvar escala: ' + err.message });
+  }
+});
+
+app.delete('/api/escala/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const store = await loadEscalaStore();
+    store.escalasSalvas = store.escalasSalvas.filter(e => e.id !== id);
+    const saved = await saveEscalaStore(store);
+    res.json({ success: true, escalasSalvas: saved.escalasSalvas });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao excluir escala: ' + err.message });
+  }
+});
+
+app.post('/api/escala/export/excel', (req, res) => {
+  try {
+    const { escala } = req.body;
+    if (!escala || !Array.isArray(escala.dias) || !Array.isArray(escala.resumoColaboradores)) {
+      return res.status(400).json({ error: 'Escala inválida para exportação.' });
+    }
+
+    const wb = XLSX.utils.book_new();
+    const diasSemanaNomes = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+    const diasCurto = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+    // Aba 1: Resumo da Equipe e Conformidade CLT
+    const resumoRows = escala.resumoColaboradores.map(r => ({
+      'Colaborador': r.nome,
+      'Função': r.funcao,
+      'Folga Fixa Semanal': diasSemanaNomes[r.folgaFixaDia] || '-',
+      'Coberto Por': r.cobertoPorNome || 'Sem substituto',
+      'Cobre Folga De': (r.cobreNomes && r.cobreNomes.length > 0) ? r.cobreNomes.join(', ') : '-',
+      'Total Folgas Fixas': r.totalFolgasFixas || 0,
+      'Total Domingos de Folga': r.totalDomingosFolga || 0,
+      'Datas dos Domingos': (r.datasDomingos || []).join(', '),
+      'Máx. Dias Consecutivos': r.maxDiasConsecutivos || 0,
+      'Status CLT': (r.maxDiasConsecutivos <= 6 && r.cumpreDomingoMinimo) ? 'CONFORME CLT' : 'VERIFICAR'
+    }));
+    const wsResumo = XLSX.utils.json_to_sheet(resumoRows);
+    XLSX.utils.book_append_sheet(wb, wsResumo, 'Resumo Equipe CLT');
+
+    // Agrupar dias por mês para criar uma aba por mês
+    const mesesMap = {};
+    escala.dias.forEach(d => {
+      const ym = d.data.slice(0, 7);
+      if (!mesesMap[ym]) mesesMap[ym] = [];
+      mesesMap[ym].push(d);
+    });
+
+    Object.keys(mesesMap).sort().forEach(ym => {
+      const diasMes = mesesMap[ym];
+      const [ano, mes] = ym.split('-');
+      const sheetName = `Escala ${mes}-${ano}`.slice(0, 31);
+
+      const rows = escala.resumoColaboradores.map(col => {
+        const row = {
+          'Colaborador': col.nome,
+          'Função': col.funcao,
+          'Folga Fixa': diasCurto[col.folgaFixaDia] || '-'
+        };
+        diasMes.forEach(d => {
+          const [, , dd] = d.data.split('-');
+          const header = `${dd}/${mes} (${diasCurto[d.diaSemana]})`;
+          const cell = d.statusPorColaborador && d.statusPorColaborador[col.id];
+          if (!cell) {
+            row[header] = 'T';
+          } else if (cell.tipo === 'FOLGA_DOMINGO') {
+            row[header] = 'FOLGA DOM';
+          } else if (cell.tipo === 'FOLGA_FIXA') {
+            row[header] = 'FOLGA';
+          } else if (cell.tipo === 'COBERTURA') {
+            row[header] = `COB (${cell.cobrindoNomes.join('/')})`;
+          } else {
+            row[header] = 'T';
+          }
+        });
+        return row;
+      });
+
+      const wsMes = XLSX.utils.json_to_sheet(rows);
+      XLSX.utils.book_append_sheet(wb, wsMes, sheetName);
+    });
+
+    // Aba final: Mapa Diário de Folgas e Coberturas
+    const cobRows = [];
+    escala.dias.forEach(d => {
+      const [yyyy, mm, dd] = d.data.split('-');
+      const dataFmt = `${dd}/${mm}/${yyyy}`;
+      const folgasDia = (d.folgas || []);
+      if (folgasDia.length === 0) {
+        cobRows.push({
+          'Data': dataFmt,
+          'Dia da Semana': diasSemanaNomes[d.diaSemana],
+          'Colaborador em Folga': 'Equipe Completa',
+          'Função': '-',
+          'Tipo de Folga': '-',
+          'Coberto Por': '-',
+          'Status Cobertura': 'OK'
+        });
+      } else {
+        folgasDia.forEach(f => {
+          cobRows.push({
+            'Data': dataFmt,
+            'Dia da Semana': diasSemanaNomes[d.diaSemana],
+            'Colaborador em Folga': f.nome,
+            'Função': f.funcao,
+            'Tipo de Folga': f.tipo === 'FOLGA_DOMINGO' ? 'Domingo (CLT)' : 'Folga Fixa Semanal',
+            'Coberto Por': f.cobertoPorNome || 'Sem substituto',
+            'Status Cobertura': f.conflito ? `CONFLITO: ${f.conflito}` : 'OK'
+          });
+        });
+      }
+    });
+    const wsCob = XLSX.utils.json_to_sheet(cobRows);
+    XLSX.utils.book_append_sheet(wb, wsCob, 'Coberturas Diárias');
+
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const safeName = String(escala.titulo || 'escala_trabalho').replace(/[^a-zA-Z0-9_-]/g, '_');
+    res.setHeader('Content-Disposition', `attachment; filename=${safeName}.xlsx`);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(buf);
+  } catch (err) {
+    res.status(500).json({ error: 'Falha ao exportar Excel da escala: ' + err.message });
+  }
 });
 
 app.listen(PORT, () => {

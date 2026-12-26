@@ -99,6 +99,7 @@ function applyUserPermissions() {
     'embarque': document.getElementById('nav-embarque'),
     'transferencia-insumos': document.getElementById('nav-transferencia-insumos'),
     'estoque': document.getElementById('nav-estoque'),
+    'escala': document.getElementById('nav-escala'),
     'dashboard': document.getElementById('nav-dashboard'),
     'admin': document.getElementById('nav-admin')
   };
@@ -108,6 +109,7 @@ function applyUserPermissions() {
     'embarque': document.getElementById('card-acc-embarque'),
     'transferencia-insumos': document.getElementById('card-acc-insumos'),
     'estoque': document.getElementById('card-acc-estoque'),
+    'escala': document.getElementById('card-acc-escala'),
     'dashboard': document.getElementById('card-acc-dashboard')
   };
 
@@ -309,7 +311,7 @@ function navigateTo(viewId) {
   if (!currentUser && viewId !== 'login') viewId = 'login';
   currentView = viewId;
 
-  ['login', 'pendente', 'inicio', 'rebanho', 'embarque', 'transferencia-insumos', 'estoque', 'importar', 'dashboard', 'admin'].forEach(v => {
+  ['login', 'pendente', 'inicio', 'rebanho', 'embarque', 'transferencia-insumos', 'estoque', 'escala', 'importar', 'dashboard', 'admin'].forEach(v => {
     const el = document.getElementById('view-' + v);
     if (el) el.classList.add('hidden');
   });
@@ -330,6 +332,7 @@ function navigateTo(viewId) {
   else if (viewId === 'embarque') loadEmbarquesData();
   else if (viewId === 'transferencia-insumos') loadTransferenciasInsumosData();
   else if (viewId === 'estoque') switchEstoqueTab('gado');
+  else if (viewId === 'escala') loadEscalaData();
   else if (viewId === 'dashboard') loadDashboardData();
   else if (viewId === 'admin') loadAdminData();
 
@@ -405,6 +408,22 @@ async function loadInicioData() {
       }
     } catch (e) {
       console.warn('Erro ao atualizar card gado início:', e);
+    }
+
+    // Atualizar resumo do card de Escala de Trabalho
+    try {
+      const resEscala = await fetch('/api/escala/dados');
+      if (resEscala.ok) {
+        const esc = await resEscala.json();
+        const elCardEsc = document.getElementById('cardEscalaSummary');
+        if (elCardEsc) {
+          const nCol = (esc.colaboradores || []).filter(c => c.nome && c.nome.trim()).length;
+          const nEsc = (esc.escalasSalvas || []).length;
+          elCardEsc.textContent = `${nCol} COLABORADORES • ${nEsc} ESCALAS SALVAS`;
+        }
+      }
+    } catch (e) {
+      console.warn('Erro ao atualizar card escala início:', e);
     }
 
     // Renderizar Notificações de Embarque e de Solicitações/Respostas de Insumos
@@ -3178,7 +3197,7 @@ async function editarConfigUser(userId) {
 
   // Preencher checkboxes de módulos
   const mods = u.modulos || [];
-  ['rebanho', 'embarque', 'estoque', 'importar', 'dashboard', 'admin'].forEach(m => {
+  ['rebanho', 'embarque', 'estoque', 'escala', 'importar', 'dashboard', 'admin'].forEach(m => {
     const cb = document.getElementById('mod_' + m);
     if (cb) cb.checked = u.role === 'admin' || mods.includes(m);
   });
@@ -3193,14 +3212,14 @@ function closeUserModal() {
 function handleRoleChange(role) {
   // Ajuste de módulos padrão pelo cargo
   const mods = {
-    'admin': ['rebanho', 'embarque', 'estoque', 'importar', 'dashboard', 'admin'],
-    'gestor': ['rebanho', 'embarque', 'estoque', 'dashboard'],
-    'supervisor': ['rebanho', 'embarque', 'estoque'],
+    'admin': ['rebanho', 'embarque', 'estoque', 'escala', 'importar', 'dashboard', 'admin'],
+    'gestor': ['rebanho', 'embarque', 'estoque', 'escala', 'dashboard'],
+    'supervisor': ['rebanho', 'embarque', 'estoque', 'escala'],
     'observador': ['rebanho', 'embarque'],
     'pendente': []
   }[role] || [];
 
-  ['rebanho', 'embarque', 'estoque', 'importar', 'dashboard', 'admin'].forEach(m => {
+  ['rebanho', 'embarque', 'estoque', 'escala', 'importar', 'dashboard', 'admin'].forEach(m => {
     const cb = document.getElementById('mod_' + m);
     if (cb) cb.checked = mods.includes(m);
   });
@@ -3214,7 +3233,7 @@ async function handleSalvarConfigUser(e) {
   const unitId = document.getElementById('editUserUnit').value || null;
 
   const modulos = [];
-  ['rebanho', 'embarque', 'estoque', 'importar', 'dashboard', 'admin'].forEach(m => {
+  ['rebanho', 'embarque', 'estoque', 'escala', 'importar', 'dashboard', 'admin'].forEach(m => {
     const cb = document.getElementById('mod_' + m);
     if (cb && cb.checked) modulos.push(m);
   });
@@ -3412,5 +3431,1508 @@ async function handleSendInvite(e) {
     btn.disabled = false;
     btn.innerHTML = `<i data-lucide="mail" class="w-4 h-4"></i> Enviar Convite`;
     alert('Erro de conexão ao enviar convite.');
+  }
+}
+
+// =============================================================
+// MÓDULO: ESCALA DE TRABALHO (LEGISLAÇÃO CLT - 6x1 / DSR)
+// =============================================================
+let escalaColaboradores = [];
+let escalaSalvas = [];
+let escalaAtualGerada = null;
+let escalaVisTabAtual = 'grade';
+let escalaDomingosPorMesPadrao = 2;
+
+function selecionarDomingosEscala(qtd) {
+  escalaDomingosPorMesPadrao = qtd === 1 ? 1 : 2;
+  const cb2 = document.getElementById('escalaCheck2Dom');
+  const cb1 = document.getElementById('escalaCheck1Dom');
+  const lbl2 = document.getElementById('labelCheck2Dom');
+  const lbl1 = document.getElementById('labelCheck1Dom');
+
+  if (cb2) cb2.checked = escalaDomingosPorMesPadrao === 2;
+  if (cb1) cb1.checked = escalaDomingosPorMesPadrao === 1;
+
+  if (lbl2 && lbl1) {
+    if (escalaDomingosPorMesPadrao === 2) {
+      lbl2.className = 'cursor-pointer flex items-start gap-3 p-3 rounded-xl border border-sky-500/50 bg-sky-500/15 transition';
+      lbl1.className = 'cursor-pointer flex items-start gap-3 p-3 rounded-xl border border-[#1f2b24] bg-[#111814] hover:bg-[#151f1a] transition';
+    } else {
+      lbl1.className = 'cursor-pointer flex items-start gap-3 p-3 rounded-xl border border-emerald-500/50 bg-emerald-500/15 transition';
+      lbl2.className = 'cursor-pointer flex items-start gap-3 p-3 rounded-xl border border-[#1f2b24] bg-[#111814] hover:bg-[#151f1a] transition';
+    }
+  }
+
+  const txtRegra = document.getElementById('escalaRegraResumoTexto');
+  if (txtRegra) {
+    const domTxt = escalaDomingosPorMesPadrao === 2
+      ? '<strong>2 domingos de folga por mês</strong>'
+      : '<strong>no mínimo 1 domingo de folga por mês</strong>';
+    txtRegra.innerHTML = `<strong class="text-emerald-400">Conformidade Trabalhista Garantida:</strong> Cada colaborador recebe <strong>1 folga fixa semanal</strong> (Seg–Sáb) e ${domTxt}, respeitando o limite máximo de <strong>6 dias consecutivos trabalhados</strong> (Art. 67 CLT / OJ 410 TST) e sem conflito entre titular e substituto.`;
+  }
+
+  renderEscalaCoberturas();
+}
+
+const DIAS_SEMANA_COMPLETO = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+const DIAS_SEMANA_CURTO = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const MESES_PT = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+function parseLocalISODate(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function formatLocalISODate(dt) {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatBRDate(iso) {
+  if (!iso) return '-';
+  const [y, m, d] = String(iso).split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function addDaysLocal(dt, days) {
+  return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + days);
+}
+
+function addMonthsLocal(dt, months) {
+  const targetMonth = dt.getMonth() + months;
+  const target = new Date(dt.getFullYear(), targetMonth, dt.getDate());
+  // Ajuste para fim de mês (ex: 31/01 + 1 mês -> 28/02)
+  if (target.getDate() !== dt.getDate()) {
+    target.setDate(0);
+  }
+  return target;
+}
+
+function escapeHtmlAttr(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function switchEscalaSubtab(tab) {
+  const btnMontar = document.getElementById('tabEscalaMontar');
+  const btnSalvas = document.getElementById('tabEscalaSalvas');
+  const subMontar = document.getElementById('subview-escala-montar');
+  const subSalvas = document.getElementById('subview-escala-salvas');
+
+  if (tab === 'montar') {
+    if (btnMontar) btnMontar.className = 'px-4 py-2 rounded-xl text-xs font-bold bg-cyan-500 text-black shadow-md transition flex items-center gap-1.5';
+    if (btnSalvas) btnSalvas.className = 'px-4 py-2 rounded-xl text-xs font-semibold bg-[#141d18] border border-[#233128] text-gray-300 hover:text-white transition flex items-center gap-1.5';
+    if (subMontar) subMontar.classList.remove('hidden');
+    if (subSalvas) subSalvas.classList.add('hidden');
+  } else {
+    if (btnSalvas) btnSalvas.className = 'px-4 py-2 rounded-xl text-xs font-bold bg-cyan-500 text-black shadow-md transition flex items-center gap-1.5';
+    if (btnMontar) btnMontar.className = 'px-4 py-2 rounded-xl text-xs font-semibold bg-[#141d18] border border-[#233128] text-gray-300 hover:text-white transition flex items-center gap-1.5';
+    if (subSalvas) subSalvas.classList.remove('hidden');
+    if (subMontar) subMontar.classList.add('hidden');
+    renderEscalasSalvasList();
+  }
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function switchEscalaVisTab(tab) {
+  escalaVisTabAtual = tab;
+  const tabs = [
+    { id: 'grade', btn: 'btnEscalaVisGrade', el: 'escalaVisGrade' },
+    { id: 'resumo', btn: 'btnEscalaVisResumo', el: 'escalaVisResumo' },
+    { id: 'coberturas', btn: 'btnEscalaVisCoberturas', el: 'escalaVisCoberturas' }
+  ];
+  tabs.forEach(t => {
+    const btn = document.getElementById(t.btn);
+    const el = document.getElementById(t.el);
+    if (t.id === tab) {
+      if (btn) btn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30';
+      if (el) el.classList.remove('hidden');
+    } else {
+      if (btn) btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-400 hover:text-white transition';
+      if (el) el.classList.add('hidden');
+    }
+  });
+
+  const filtrosEl = document.getElementById('escalaGradeFiltros');
+  if (filtrosEl) {
+    if (tab === 'grade' || tab === 'coberturas') filtrosEl.classList.remove('hidden');
+    else filtrosEl.classList.add('hidden');
+  }
+
+  if (tab === 'grade') renderEscalaGrade();
+  else if (tab === 'resumo') renderEscalaResumoEquipe();
+  else if (tab === 'coberturas') renderEscalaCoberturasDiarias();
+}
+
+async function loadEscalaData() {
+  try {
+    const res = await fetch('/api/escala/dados');
+    if (res.ok) {
+      const data = await res.json();
+      escalaColaboradores = Array.isArray(data.colaboradores) ? data.colaboradores : [];
+      escalaSalvas = Array.isArray(data.escalasSalvas) ? data.escalasSalvas : [];
+    }
+  } catch (err) {
+    console.error('Erro ao carregar módulo de escala:', err);
+  }
+
+  // Se ainda não há colaboradores, cria 2 linhas iniciais para facilitar o preenchimento
+  if (escalaColaboradores.length === 0) {
+    escalaColaboradores = [
+      criarObjetoColaborador('', ''),
+      criarObjetoColaborador('', '')
+    ];
+  }
+
+  // Inicializar data inicial padrão (próxima segunda-feira ou hoje)
+  const dtInput = document.getElementById('escalaDataInicio');
+  if (dtInput && !dtInput.value) {
+    const hoje = new Date();
+    const diffSegunda = (8 - hoje.getDay()) % 7;
+    const proxSegunda = addDaysLocal(hoje, diffSegunda === 0 ? 0 : diffSegunda);
+    dtInput.value = formatLocalISODate(proxSegunda);
+  }
+
+  const countEl = document.getElementById('escalaSalvasCount');
+  if (countEl) countEl.textContent = escalaSalvas.length;
+
+  renderEscalaColaboradores();
+  renderEscalaCoberturas();
+  atualizarPreviewPeriodoEscala();
+  renderEscalasSalvasList();
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function criarObjetoColaborador(nome = '', funcao = '') {
+  return {
+    id: 'col_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+    nome,
+    funcao,
+    folgaFixaPreferencial: 'auto', // 'auto' ou 1..6 (Seg..Sáb)
+    regraDomingo: 'padrao', // 'padrao' (segue checkbox da escala: 2 ou 1 dom/mês), '2' ou '1'
+    cobertoPorId: ''
+  };
+}
+
+function adicionarColaboradorEscala() {
+  escalaColaboradores.push(criarObjetoColaborador('', ''));
+  renderEscalaColaboradores();
+  renderEscalaCoberturas();
+  // Focar no campo nome do novo colaborador adicionado
+  const last = escalaColaboradores[escalaColaboradores.length - 1];
+  const input = document.getElementById('escala_nome_' + last.id);
+  if (input) input.focus();
+}
+
+function removerColaboradorEscala(id) {
+  const col = escalaColaboradores.find(c => c.id === id);
+  if (!col) return;
+
+  if ((col.nome && col.nome.trim()) || (col.funcao && col.funcao.trim())) {
+    const ok = confirm(`Deseja realmente remover o colaborador "${col.nome || 'Sem nome'}" (${col.funcao || 'Sem função'}) da lista da escala?`);
+    if (!ok) return;
+  }
+
+  escalaColaboradores = escalaColaboradores.filter(c => c.id !== id);
+  // Limpar referências de cobertura apontando para o colaborador removido
+  escalaColaboradores.forEach(c => {
+    if (c.cobertoPorId === id) c.cobertoPorId = '';
+  });
+
+  if (escalaColaboradores.length === 0) {
+    escalaColaboradores.push(criarObjetoColaborador('', ''));
+  }
+
+  renderEscalaColaboradores();
+  renderEscalaCoberturas();
+}
+
+function atualizarColaboradorEscala(id, campo, valor) {
+  const col = escalaColaboradores.find(c => c.id === id);
+  if (!col) return;
+  col[campo] = valor;
+
+  // Atualiza a Etapa 2 (coberturas) sem recriar os inputs da Etapa 1 (evita perder foco ao digitar)
+  if (campo === 'nome' || campo === 'funcao') {
+    const validos = escalaColaboradores.filter(c => c.nome && c.nome.trim()).length;
+    const lbl = document.getElementById('escalaTotalColabsLabel');
+    if (lbl) lbl.textContent = `${validos} colaborador(es) preenchido(s) de ${escalaColaboradores.length} linha(s)`;
+    renderEscalaCoberturas();
+  } else if (campo === 'cobertoPorId' || campo === 'folgaFixaPreferencial' || campo === 'regraDomingo') {
+    renderEscalaCoberturas();
+  }
+}
+
+function renderEscalaColaboradores() {
+  const tbody = document.getElementById('escalaColaboradoresBody');
+  if (!tbody) return;
+
+  const validos = escalaColaboradores.filter(c => c.nome && c.nome.trim()).length;
+  const lbl = document.getElementById('escalaTotalColabsLabel');
+  if (lbl) lbl.textContent = `${validos} colaborador(es) preenchido(s) de ${escalaColaboradores.length} linha(s)`;
+
+  tbody.innerHTML = escalaColaboradores.map((c, idx) => `
+    <tr class="hover:bg-[#111915] transition-colors">
+      <td class="py-2 px-3 text-center text-gray-500 font-bold">${idx + 1}</td>
+      <td class="py-2 px-3">
+        <input type="text" id="escala_nome_${c.id}" value="${escapeHtmlAttr(c.nome)}"
+          oninput="atualizarColaboradorEscala('${c.id}', 'nome', this.value)"
+          placeholder="Nome completo do colaborador"
+          class="w-full bg-[#121915] border border-[#1f2b24] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500">
+      </td>
+      <td class="py-2 px-3">
+        <input type="text" id="escala_funcao_${c.id}" list="listaFuncoesConfinamento" value="${escapeHtmlAttr(c.funcao)}"
+          oninput="atualizarColaboradorEscala('${c.id}', 'funcao', this.value)"
+          placeholder="Ex: Tratorista, Vaqueiro, Cozinheira..."
+          class="w-full bg-[#121915] border border-[#1f2b24] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500">
+      </td>
+      <td class="py-2 px-3">
+        <select onchange="atualizarColaboradorEscala('${c.id}', 'folgaFixaPreferencial', this.value)"
+          class="w-full bg-[#121915] border border-[#1f2b24] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer">
+          <option value="auto" ${c.folgaFixaPreferencial === 'auto' || !c.folgaFixaPreferencial ? 'selected' : ''}>Automático (Recomendado)</option>
+          <option value="1" ${String(c.folgaFixaPreferencial) === '1' ? 'selected' : ''}>Segunda-feira</option>
+          <option value="2" ${String(c.folgaFixaPreferencial) === '2' ? 'selected' : ''}>Terça-feira</option>
+          <option value="3" ${String(c.folgaFixaPreferencial) === '3' ? 'selected' : ''}>Quarta-feira</option>
+          <option value="4" ${String(c.folgaFixaPreferencial) === '4' ? 'selected' : ''}>Quinta-feira</option>
+          <option value="5" ${String(c.folgaFixaPreferencial) === '5' ? 'selected' : ''}>Sexta-feira</option>
+          <option value="6" ${String(c.folgaFixaPreferencial) === '6' ? 'selected' : ''}>Sábado</option>
+        </select>
+      </td>
+      <td class="py-2 px-3">
+        <select onchange="atualizarColaboradorEscala('${c.id}', 'regraDomingo', this.value)"
+          class="w-full bg-[#121915] border border-[#1f2b24] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer">
+          <option value="padrao" ${!c.regraDomingo || c.regraDomingo === 'padrao' || c.regraDomingo === 'mensal' ? 'selected' : ''}>Seguir regra da escala (Padrão)</option>
+          <option value="2" ${c.regraDomingo === '2' || c.regraDomingo === 'quinzenal' ? 'selected' : ''}>Fixar 2 Domingos/mês (Quinzenal)</option>
+          <option value="1" ${c.regraDomingo === '1' ? 'selected' : ''}>Fixar 1 Domingo/mês (Mínimo CLT)</option>
+        </select>
+      </td>
+      <td class="py-2 px-3 text-center">
+        <button type="button" onclick="removerColaboradorEscala('${c.id}')" title="Remover colaborador"
+          class="p-1.5 text-gray-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        </button>
+      </td>
+    </tr>
+  `).join('');
+
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function renderEscalaCoberturas() {
+  const grid = document.getElementById('escalaCoberturaGrid');
+  const resumoEl = document.getElementById('escalaCoberturaStatusResumo');
+  const avisosEl = document.getElementById('escalaCoberturaAvisos');
+  if (!grid) return;
+
+  const validos = escalaColaboradores.filter(c => c.nome && c.nome.trim());
+  if (validos.length === 0) {
+    grid.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-gray-500 bg-[#0b100d] border border-dashed border-[#1e2a22] rounded-xl">Preencha os nomes dos colaboradores na Etapa 1 para configurar quem cobre a folga de quem.</div>`;
+    if (resumoEl) resumoEl.textContent = 'Aguardando colaboradores';
+    if (avisosEl) avisosEl.classList.add('hidden');
+    return;
+  }
+
+  // Contar quantos colegas cada colaborador está cobrindo
+  const cargaCobridor = {};
+  let totalConfigurados = 0;
+  validos.forEach(c => {
+    if (c.cobertoPorId && validos.some(v => v.id === c.cobertoPorId && v.id !== c.id)) {
+      cargaCobridor[c.cobertoPorId] = (cargaCobridor[c.cobertoPorId] || 0) + 1;
+      totalConfigurados++;
+    }
+  });
+
+  if (resumoEl) {
+    resumoEl.textContent = `${totalConfigurados} de ${validos.length} colaboradores com cobertura definida`;
+  }
+
+  grid.innerHTML = validos.map(c => {
+    const opcoes = validos
+      .filter(outro => outro.id !== c.id)
+      .map(outro => {
+        const qtdCobre = cargaCobridor[outro.id] || 0;
+        const badgeCarga = qtdCobre > 0 ? ` [cobre ${qtdCobre}]` : '';
+        return `<option value="${outro.id}" ${c.cobertoPorId === outro.id ? 'selected' : ''}>${escapeHtmlAttr(outro.nome)} (${escapeHtmlAttr(outro.funcao || 'Sem função')})${badgeCarga}</option>`;
+      })
+      .join('');
+
+    const minhaCarga = cargaCobridor[c.id] || 0;
+
+    return `
+      <div class="bg-[#111814] border border-[#1d2a23] rounded-xl p-3.5 space-y-2.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-white truncate">${escapeHtmlAttr(c.nome)}</div>
+            <div class="text-[10px] text-cyan-400 font-semibold truncate">${escapeHtmlAttr(c.funcao || 'Função não informada')}</div>
+          </div>
+          ${minhaCarga > 0 ? `<span class="shrink-0 text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold">Cobre ${minhaCarga}</span>` : ''}
+        </div>
+
+        <div>
+          <label class="block text-[10px] text-gray-400 font-semibold uppercase mb-1">Quem cobre a folga de ${escapeHtmlAttr(c.nome.split(' ')[0])}?</label>
+          <select onchange="atualizarColaboradorEscala('${c.id}', 'cobertoPorId', this.value)"
+            class="w-full bg-[#0b100d] border border-[#223027] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500 cursor-pointer">
+            <option value="">-- Sem substituto fixo / Equipe absorve --</option>
+            ${opcoes}
+          </select>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Avisos proativos sobre limites matemáticos de cobertura
+  const avisos = [];
+  const domAlvoGlobal = escalaDomingosPorMesPadrao === 1 ? 1 : 2;
+  const maxCoberturasDomingo = domAlvoGlobal === 2 ? 1 : 3;
+
+  Object.keys(cargaCobridor).forEach(subId => {
+    const qtd = cargaCobridor[subId];
+    const sub = validos.find(v => v.id === subId);
+    if (!sub) return;
+    if (qtd > 5) {
+      avisos.push(`⚠️ <strong>${escapeHtmlAttr(sub.nome)}</strong> está cobrindo <strong>${qtd} colaboradores</strong>. Como a semana tem apenas 6 dias (Seg–Sáb) e ${escapeHtmlAttr(sub.nome)} também precisa de 1 folga fixa, o máximo sem conflito semanal é <strong>5 coberturas</strong>.`);
+    } else if (qtd > maxCoberturasDomingo) {
+      avisos.push(`ℹ️ <strong>${escapeHtmlAttr(sub.nome)}</strong> está cobrindo <strong>${qtd} colaboradores</strong>. Com a regra atual de <strong>${domAlvoGlobal} domingo(s)/mês</strong> (em meses de 4 domingos), o ideal sem sobreposição nos domingos é até <strong>${maxCoberturasDomingo} cobertura(s)</strong> por folguista — ou selecione "1 Domingo de folga por mês" na Etapa 3.`);
+    }
+  });
+
+  if (avisosEl) {
+    if (avisos.length > 0) {
+      avisosEl.innerHTML = avisos.map(a => `<div>${a}</div>`).join('');
+      avisosEl.classList.remove('hidden');
+    } else {
+      avisosEl.classList.add('hidden');
+    }
+  }
+}
+
+function onPeriodoEscalaPresetChange() {
+  const preset = document.getElementById('escalaPeriodoPreset')?.value;
+  const blocoCustom = document.getElementById('blocoEscalaSemanasCustom');
+  if (blocoCustom) {
+    if (preset === 'custom') blocoCustom.classList.remove('hidden');
+    else blocoCustom.classList.add('hidden');
+  }
+  atualizarPreviewPeriodoEscala();
+}
+
+function calcularIntervaloPeriodoEscala() {
+  const dtStr = document.getElementById('escalaDataInicio')?.value;
+  const preset = document.getElementById('escalaPeriodoPreset')?.value || '1m';
+  const customWeeks = Math.max(1, Math.min(26, parseInt(document.getElementById('escalaSemanasCustom')?.value || '4', 10)));
+
+  const start = dtStr ? parseLocalISODate(dtStr) : new Date();
+  let end;
+  let labelPeriodo = '';
+
+  if (preset === '1w') {
+    end = addDaysLocal(start, 6);
+    labelPeriodo = '1 Semana';
+  } else if (preset === '2w') {
+    end = addDaysLocal(start, 13);
+    labelPeriodo = '2 Semanas';
+  } else if (preset === '3w') {
+    end = addDaysLocal(start, 20);
+    labelPeriodo = '3 Semanas';
+  } else if (preset.endsWith('m')) {
+    const meses = parseInt(preset.replace('m', ''), 10) || 1;
+    end = addDaysLocal(addMonthsLocal(start, meses), -1);
+    labelPeriodo = meses === 1 ? '1 Mês' : `${meses} Meses`;
+  } else {
+    end = addDaysLocal(start, customWeeks * 7 - 1);
+    labelPeriodo = `${customWeeks} Semana${customWeeks > 1 ? 's' : ''}`;
+  }
+
+  const totalDias = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
+  return {
+    dataInicio: formatLocalISODate(start),
+    dataFim: formatLocalISODate(end),
+    totalDias,
+    labelPeriodo
+  };
+}
+
+function atualizarPreviewPeriodoEscala() {
+  const info = calcularIntervaloPeriodoEscala();
+  const el = document.getElementById('escalaPeriodoPreviewText');
+  if (el) {
+    el.textContent = `${formatBRDate(info.dataInicio)} até ${formatBRDate(info.dataFim)} (${info.totalDias} dias)`;
+  }
+}
+
+async function salvarColaboradoresEscala(mostrarAlerta = true) {
+  const validos = escalaColaboradores.filter(c => (c.nome && c.nome.trim()) || (c.funcao && c.funcao.trim()));
+  try {
+    const res = await fetch('/api/escala/colaboradores', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ colaboradores: validos })
+    });
+    if (!res.ok) throw new Error('Falha ao salvar equipe');
+    if (mostrarAlerta) alert(`Equipe salva com sucesso (${validos.length} colaboradores)!`);
+  } catch (err) {
+    console.error(err);
+    if (mostrarAlerta) alert('Erro ao salvar equipe no servidor.');
+  }
+}
+
+// =============================================================
+// MOTOR INTELIGENTE DE GERAÇÃO DE ESCALA (CLT)
+// - 1 folga fixa semanal (Seg a Sáb)
+// - 2 domingos de folga por mês (padrão) ou 1 domingo/mês (via checkbox)
+// - Máximo 6 dias consecutivos trabalhados (Art. 67 CLT / OJ 410 TST)
+// - Alocação sem conflitos de cobertura ("quem cobre quem")
+// =============================================================
+function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo, labelPeriodo, domingosPorMesPadrao = 2) {
+  const domPadrao = domingosPorMesPadrao === 1 ? 1 : 2;
+  function getDomingosMetaCol(col) {
+    if (col.regraDomingo === '2' || col.regraDomingo === 'quinzenal') return 2;
+    if (col.regraDomingo === '1') return 1;
+    return domPadrao;
+  }
+  // 1. Construir grafo de conflitos a partir de "quem cobre quem"
+  const adj = {};
+  const cobreLista = {};
+  colaboradores.forEach(c => {
+    adj[c.id] = new Set();
+    cobreLista[c.id] = [];
+  });
+
+  const idsValidos = new Set(colaboradores.map(c => c.id));
+  colaboradores.forEach(c => {
+    if (c.cobertoPorId && idsValidos.has(c.cobertoPorId) && c.cobertoPorId !== c.id) {
+      adj[c.id].add(c.cobertoPorId);
+      adj[c.cobertoPorId].add(c.id);
+      cobreLista[c.cobertoPorId].push(c.id);
+    }
+  });
+
+  // Dois titulares cobertos pelo MESMO folguista não podem folgar no mesmo dia
+  Object.keys(cobreLista).forEach(subId => {
+    const titulares = cobreLista[subId];
+    for (let i = 0; i < titulares.length; i++) {
+      for (let j = i + 1; j < titulares.length; j++) {
+        adj[titulares[i]].add(titulares[j]);
+        adj[titulares[j]].add(titulares[i]);
+      }
+    }
+  });
+
+  // 2. Alocar Folga Fixa Semanal (Seg=1 .. Sáb=6) com Backtracking + Balanceamento por Função
+  const folgaFixaMap = {};
+  const manuais = [];
+  const automaticos = [];
+
+  colaboradores.forEach(c => {
+    const pref = Number(c.folgaFixaPreferencial);
+    if (pref >= 1 && pref <= 6) {
+      folgaFixaMap[c.id] = pref;
+      manuais.push(c);
+    } else {
+      automaticos.push(c);
+    }
+  });
+
+  // Ordenar automáticos por maior grau de conflito (DSATUR)
+  automaticos.sort((a, b) => adj[b.id].size - adj[a.id].size);
+
+  const diasUteis = [1, 2, 3, 4, 5, 6]; // Segunda a Sábado
+  const colById = {};
+  colaboradores.forEach(c => { colById[c.id] = c; });
+
+  function contarUsoDia(dia, funcao) {
+    let total = 0;
+    let mesmaFuncao = 0;
+    const fNorm = String(funcao || '').trim().toLowerCase();
+    Object.keys(folgaFixaMap).forEach(cid => {
+      if (folgaFixaMap[cid] === dia) {
+        total++;
+        if (fNorm && String(colById[cid]?.funcao || '').trim().toLowerCase() === fNorm) {
+          mesmaFuncao++;
+        }
+      }
+    });
+    return { total, mesmaFuncao };
+  }
+
+  function contarConflitosDia(colId, dia) {
+    let conflitos = 0;
+    adj[colId].forEach(vizId => {
+      if (folgaFixaMap[vizId] === dia) conflitos++;
+    });
+    return conflitos;
+  }
+
+  // Tentativa exata via Backtracking (com limite de passos para rapidez)
+  let steps = 0;
+  const MAX_STEPS = 12000;
+  function solveFixaBacktrack(idx) {
+    if (idx === automaticos.length) return true;
+    if (++steps > MAX_STEPS) return false;
+
+    const col = automaticos[idx];
+    const candidatos = diasUteis
+      .filter(d => contarConflitosDia(col.id, d) === 0)
+      .sort((a, b) => {
+        const ua = contarUsoDia(a, col.funcao);
+        const ub = contarUsoDia(b, col.funcao);
+        if (ua.mesmaFuncao !== ub.mesmaFuncao) return ua.mesmaFuncao - ub.mesmaFuncao;
+        return ua.total - ub.total;
+      });
+
+    for (const d of candidatos) {
+      folgaFixaMap[col.id] = d;
+      if (solveFixaBacktrack(idx + 1)) return true;
+      delete folgaFixaMap[col.id];
+    }
+    return false;
+  }
+
+  const achouExato = solveFixaBacktrack(0);
+  if (!achouExato) {
+    // Fallback guloso minimizando conflitos quando a restrição for matematicamente impossível (> 6 pessoas num mesmo grupo)
+    automaticos.forEach(c => { delete folgaFixaMap[c.id]; });
+    automaticos.forEach(col => {
+      const ordenados = [...diasUteis].sort((a, b) => {
+        const ca = contarConflitosDia(col.id, a);
+        const cb = contarConflitosDia(col.id, b);
+        if (ca !== cb) return ca - cb;
+        const ua = contarUsoDia(a, col.funcao);
+        const ub = contarUsoDia(b, col.funcao);
+        if (ua.mesmaFuncao !== ub.mesmaFuncao) return ua.mesmaFuncao - ub.mesmaFuncao;
+        return ua.total - ub.total;
+      });
+      folgaFixaMap[col.id] = ordenados[0];
+    });
+  }
+
+  // 3. Gerar lista de todos os dias do período
+  const startDt = parseLocalISODate(dataInicio);
+  const endDt = parseLocalISODate(dataFim);
+  const todosDias = [];
+  for (let dt = new Date(startDt); dt <= endDt; dt = addDaysLocal(dt, 1)) {
+    const iso = formatLocalISODate(dt);
+    todosDias.push({
+      data: iso,
+      diaSemana: dt.getDay(),
+      mesAno: iso.slice(0, 7)
+    });
+  }
+
+  // 4. Alocar Domingos de Folga (Mínimo 1 domingo/mês por colaborador ou quinzenal Art. 386 CLT)
+  const domingosTodos = todosDias
+    .map((d, idxDia) => ({ ...d, idxDia }))
+    .filter(d => d.diaSemana === 0)
+    .map((d, idxDom) => ({ ...d, idxDom }));
+
+  const domingosPorMes = {};
+  domingosTodos.forEach(d => {
+    if (!domingosPorMes[d.mesAno]) domingosPorMes[d.mesAno] = [];
+    domingosPorMes[d.mesAno].push(d);
+  });
+
+  // Mapa: dataISO -> Set(colId) folgando nesse domingo
+  const folgasDomingoPorData = {};
+  domingosTodos.forEach(d => { folgasDomingoPorData[d.data] = new Set(); });
+
+  const ultimoDomingoAlocadoIdx = {};
+  colaboradores.forEach(c => { ultimoDomingoAlocadoIdx[c.id] = -10; });
+
+  const mesesOrdenados = Object.keys(domingosPorMes).sort();
+  const totalDomingosPeriodo = domingosTodos.length;
+
+  mesesOrdenados.forEach((ym) => {
+    const domsMes = domingosPorMes[ym];
+    // Se o período tem apenas 1-2 semanas no total (menos de 3 domingos), distribuímos de forma justa sem conflito
+    const ehMesCompletoOuPrincipal = domsMes.length >= 3 || mesesOrdenados.length === 1;
+
+    // Lista de alocações necessárias neste mês
+    const colsOrdenados = [...colaboradores].sort((a, b) => {
+      // Prioriza quem precisa de 2 domingos/mês, depois maior grau de conflito, depois quem está há mais tempo sem domingo
+      const qa = getDomingosMetaCol(a);
+      const qb = getDomingosMetaCol(b);
+      if (qa !== qb) return qb - qa;
+      const ga = adj[a.id].size;
+      const gb = adj[b.id].size;
+      if (ga !== gb) return gb - ga;
+      return ultimoDomingoAlocadoIdx[a.id] - ultimoDomingoAlocadoIdx[b.id];
+    });
+
+    colsOrdenados.forEach(col => {
+      const metaDom = getDomingosMetaCol(col);
+      let alvoDomingos = 0;
+
+      if (metaDom >= 2) {
+        // Regra de 2 domingos de folga por mês (alternados)
+        if (domsMes.length >= 4) {
+          alvoDomingos = 2;
+        } else if (domsMes.length === 3) {
+          alvoDomingos = 2;
+        } else if (domsMes.length === 2) {
+          alvoDomingos = 1;
+        } else if (domsMes.length === 1) {
+          const primeiroDomIdx = domsMes[0].idxDom;
+          if (mesesOrdenados.length === 1 || (primeiroDomIdx - ultimoDomingoAlocadoIdx[col.id] >= 2)) {
+            alvoDomingos = 1;
+          }
+        }
+      } else {
+        // Regra de 1 domingo de folga por mês (mínimo CLT)
+        if (domsMes.length >= 3) {
+          alvoDomingos = 1;
+        } else if (mesesOrdenados.length === 1) {
+          alvoDomingos = 1;
+        } else {
+          const primeiroDomIdx = domsMes[0].idxDom;
+          if (primeiroDomIdx - ultimoDomingoAlocadoIdx[col.id] >= 3) {
+            alvoDomingos = 1;
+          }
+        }
+      }
+
+      // Se precisa de 2 domingos no mês e há >= 3 domingos, avalia pares alternados (ex: 1º e 3º, ou 2º e 4º)
+      if (alvoDomingos === 2 && domsMes.length >= 3) {
+        const pares = [];
+        for (let i = 0; i < domsMes.length; i++) {
+          for (let j = i + 1; j < domsMes.length; j++) {
+            const d1 = domsMes[i];
+            const d2 = domsMes[j];
+            let conflitos = 0;
+            adj[col.id].forEach(vizId => {
+              if (folgasDomingoPorData[d1.data].has(vizId)) conflitos++;
+              if (folgasDomingoPorData[d2.data].has(vizId)) conflitos++;
+            });
+
+            const fNorm = String(col.funcao || '').trim().toLowerCase();
+            let mesmaFuncao = 0;
+            [d1, d2].forEach(dx => {
+              folgasDomingoPorData[dx.data].forEach(cid => {
+                if (fNorm && String(colById[cid]?.funcao || '').trim().toLowerCase() === fNorm) {
+                  mesmaFuncao++;
+                }
+              });
+            });
+
+            const totalNosDoms = folgasDomingoPorData[d1.data].size + folgasDomingoPorData[d2.data].size;
+            // Evitar domingos seguidos dentro do mês (j - i === 1) e evitar colar no último domingo do mês anterior
+            const seguidoNoMes = (j - i) === 1 ? 100 : 0;
+            const coladoMesAnterior = (d1.idxDom - ultimoDomingoAlocadoIdx[col.id]) <= 1 ? 50 : 0;
+            // Preferir espaçamento quinzenal exato (2 semanas = índice diferença 2)
+            const desvioQuinzenal = Math.abs((j - i) - 2);
+
+            pares.push({
+              d1,
+              d2,
+              conflitos,
+              seguidoNoMes,
+              coladoMesAnterior,
+              mesmaFuncao,
+              totalNosDoms,
+              desvioQuinzenal
+            });
+          }
+        }
+
+        pares.sort((a, b) => {
+          if (a.conflitos !== b.conflitos) return a.conflitos - b.conflitos;
+          if (a.seguidoNoMes !== b.seguidoNoMes) return a.seguidoNoMes - b.seguidoNoMes;
+          if (a.coladoMesAnterior !== b.coladoMesAnterior) return a.coladoMesAnterior - b.coladoMesAnterior;
+          if (a.mesmaFuncao !== b.mesmaFuncao) return a.mesmaFuncao - b.mesmaFuncao;
+          if (a.totalNosDoms !== b.totalNosDoms) return a.totalNosDoms - b.totalNosDoms;
+          return a.desvioQuinzenal - b.desvioQuinzenal;
+        });
+
+        const melhorPar = pares[0];
+        if (melhorPar) {
+          folgasDomingoPorData[melhorPar.d1.data].add(col.id);
+          folgasDomingoPorData[melhorPar.d2.data].add(col.id);
+          if (melhorPar.d2.idxDom > ultimoDomingoAlocadoIdx[col.id]) {
+            ultimoDomingoAlocadoIdx[col.id] = melhorPar.d2.idxDom;
+          }
+        }
+      } else {
+        const escolhidosNoMes = new Set();
+        const escolhidosIdxNoMes = [];
+        for (let k = 0; k < alvoDomingos; k++) {
+          const candidatos = domsMes.filter(d => !escolhidosNoMes.has(d.data));
+          if (candidatos.length === 0) break;
+
+          // Avaliar cada domingo candidato
+          const scored = candidatos.map(d => {
+            let conflitosCobertura = 0;
+            adj[col.id].forEach(vizId => {
+              if (folgasDomingoPorData[d.data].has(vizId)) conflitosCobertura++;
+            });
+
+            const fNorm = String(col.funcao || '').trim().toLowerCase();
+            let mesmaFuncao = 0;
+            folgasDomingoPorData[d.data].forEach(cid => {
+              if (fNorm && String(colById[cid]?.funcao || '').trim().toLowerCase() === fNorm) {
+                mesmaFuncao++;
+              }
+            });
+
+            const totalNoDom = folgasDomingoPorData[d.data].size;
+            const distUltimo = d.idxDom - ultimoDomingoAlocadoIdx[col.id];
+            const adjacenteNoMes = escolhidosIdxNoMes.some(ix => Math.abs(ix - d.idxDom) <= 1);
+            const penalidadeSeguido = (distUltimo <= 1 || adjacenteNoMes) ? 10 : 0;
+
+            return {
+              d,
+              conflitosCobertura,
+              penalidadeSeguido,
+              mesmaFuncao,
+              totalNoDom,
+              distUltimo
+            };
+          });
+
+          scored.sort((a, b) => {
+            if (a.conflitosCobertura !== b.conflitosCobertura) return a.conflitosCobertura - b.conflitosCobertura;
+            if (a.penalidadeSeguido !== b.penalidadeSeguido) return a.penalidadeSeguido - b.penalidadeSeguido;
+            if (a.mesmaFuncao !== b.mesmaFuncao) return a.mesmaFuncao - b.mesmaFuncao;
+            if (a.totalNoDom !== b.totalNoDom) return a.totalNoDom - b.totalNoDom;
+            return b.distUltimo - a.distUltimo;
+          });
+
+          const melhor = scored[0];
+          if (totalDomingosPeriodo <= 2 && melhor.conflitosCobertura > 0) {
+            break;
+          }
+
+          folgasDomingoPorData[melhor.d.data].add(col.id);
+          escolhidosNoMes.add(melhor.d.data);
+          escolhidosIdxNoMes.push(melhor.d.idxDom);
+          if (melhor.d.idxDom > ultimoDomingoAlocadoIdx[col.id]) {
+            ultimoDomingoAlocadoIdx[col.id] = melhor.d.idxDom;
+          }
+        }
+      }
+    });
+  });
+
+  // 5. Construir o calendário diário completo + Coberturas + Auditoria CLT
+  const alertasCLT = [];
+  let totalConflitosCobertura = 0;
+  let totalDomingosDistribuido = 0;
+
+  const statsCol = {};
+  colaboradores.forEach(c => {
+    statsCol[c.id] = {
+      consecutivosAtual: 0,
+      maxDiasConsecutivos: 0,
+      totalFolgasFixas: 0,
+      totalDomingosFolga: 0,
+      datasDomingos: [],
+      domingosPorMes: {}
+    };
+  });
+
+  const diasProcessados = todosDias.map(d => {
+    const statusPorColaborador = {};
+    const emFolgaIds = new Set();
+
+    // Primeiro marcar quem está de folga no dia
+    colaboradores.forEach(c => {
+      const st = statsCol[c.id];
+      const ehFolgaDomingo = d.diaSemana === 0 && folgasDomingoPorData[d.data]?.has(c.id);
+      const ehFolgaFixa = d.diaSemana !== 0 && folgaFixaMap[c.id] === d.diaSemana;
+
+      if (ehFolgaDomingo) {
+        statusPorColaborador[c.id] = { tipo: 'FOLGA_DOMINGO', cobrindoNomes: [], conflito: null };
+        emFolgaIds.add(c.id);
+        st.consecutivosAtual = 0;
+        st.totalDomingosFolga++;
+        st.datasDomingos.push(formatBRDate(d.data));
+        st.domingosPorMes[d.mesAno] = (st.domingosPorMes[d.mesAno] || 0) + 1;
+        totalDomingosDistribuido++;
+      } else if (ehFolgaFixa) {
+        statusPorColaborador[c.id] = { tipo: 'FOLGA_FIXA', cobrindoNomes: [], conflito: null };
+        emFolgaIds.add(c.id);
+        st.consecutivosAtual = 0;
+        st.totalFolgasFixas++;
+      } else {
+        statusPorColaborador[c.id] = { tipo: 'TRABALHO', cobrindoNomes: [], conflito: null };
+        st.consecutivosAtual++;
+        if (st.consecutivosAtual > st.maxDiasConsecutivos) {
+          st.maxDiasConsecutivos = st.consecutivosAtual;
+        }
+      }
+    });
+
+    // Agora processar coberturas de quem está de folga hoje
+    const folgasDia = [];
+    colaboradores.forEach(c => {
+      if (!emFolgaIds.has(c.id)) return;
+      const cell = statusPorColaborador[c.id];
+      const subId = c.cobertoPorId && idsValidos.has(c.cobertoPorId) && c.cobertoPorId !== c.id ? c.cobertoPorId : null;
+      const sub = subId ? colById[subId] : null;
+
+      let conflitoMsg = null;
+      if (sub) {
+        const subCell = statusPorColaborador[sub.id];
+        if (emFolgaIds.has(sub.id)) {
+          conflitoMsg = `Substituto ${sub.nome} também está de folga`;
+          cell.conflito = conflitoMsg;
+          subCell.conflito = `Folga coincide com ${c.nome}`;
+          totalConflitosCobertura++;
+        } else if (subCell.cobrindoNomes.length > 0) {
+          conflitoMsg = `${sub.nome} já cobre ${subCell.cobrindoNomes.join(', ')}`;
+          cell.conflito = conflitoMsg;
+          subCell.cobrindoNomes.push(c.nome);
+          subCell.conflito = `Sobrecarga: cobrindo ${subCell.cobrindoNomes.join(' e ')}`;
+          totalConflitosCobertura++;
+        } else {
+          subCell.tipo = 'COBERTURA';
+          subCell.cobrindoNomes.push(c.nome);
+        }
+      }
+
+      folgasDia.push({
+        colId: c.id,
+        nome: c.nome,
+        funcao: c.funcao || '-',
+        tipo: cell.tipo,
+        cobertoPorId: sub ? sub.id : null,
+        cobertoPorNome: sub ? sub.nome : null,
+        conflito: conflitoMsg
+      });
+    });
+
+    return {
+      data: d.data,
+      diaSemana: d.diaSemana,
+      mesAno: d.mesAno,
+      statusPorColaborador,
+      folgas: folgasDia
+    };
+  });
+
+  // 6. Montar resumo por colaborador e auditoria final
+  let maxDiasConsecutivosGlobal = 0;
+  let todosCumpremDomingo = true;
+  const mesesCompletos = mesesOrdenados.filter(ym => (domingosPorMes[ym] || []).length >= 3);
+
+  const resumoColaboradores = colaboradores.map(c => {
+    const st = statsCol[c.id];
+    const metaDom = getDomingosMetaCol(c);
+    if (st.maxDiasConsecutivos > maxDiasConsecutivosGlobal) {
+      maxDiasConsecutivosGlobal = st.maxDiasConsecutivos;
+    }
+
+    let cumpreDomingoMinimo = true;
+    mesesCompletos.forEach(ym => {
+      const qtd = st.domingosPorMes[ym] || 0;
+      const domsDisp = (domingosPorMes[ym] || []).length;
+      const metaMes = domsDisp >= 4 ? metaDom : Math.min(metaDom, 1);
+      if (qtd < metaMes) {
+        cumpreDomingoMinimo = false;
+        todosCumpremDomingo = false;
+      }
+    });
+
+    const sub = c.cobertoPorId && colById[c.cobertoPorId] ? colById[c.cobertoPorId] : null;
+    const nomesQueCobre = (cobreLista[c.id] || []).map(tid => colById[tid]?.nome).filter(Boolean);
+
+    return {
+      id: c.id,
+      nome: c.nome,
+      funcao: c.funcao || '-',
+      regraDomingo: c.regraDomingo || 'padrao',
+      metaDomingosMes: metaDom,
+      folgaFixaDia: folgaFixaMap[c.id],
+      cobertoPorId: sub ? sub.id : null,
+      cobertoPorNome: sub ? sub.nome : null,
+      cobreNomes: nomesQueCobre,
+      totalFolgasFixas: st.totalFolgasFixas,
+      totalDomingosFolga: st.totalDomingosFolga,
+      datasDomingos: st.datasDomingos,
+      maxDiasConsecutivos: st.maxDiasConsecutivos,
+      cumpreDomingoMinimo
+    };
+  });
+
+  if (totalConflitosCobertura > 0) {
+    alertasCLT.push(`⚠️ Foram detectados <strong>${totalConflitosCobertura} conflito(s) de cobertura</strong> (marcados em vermelho na grade). Com <strong>${domPadrao} domingo(s)/mês</strong>, um mesmo folguista pode cobrir sem sobreposição nos domingos até <strong>${domPadrao === 2 ? 1 : 3} titular(es)</strong> por ciclo mensal (ou até 5 na semana). Ajuste os substitutos ou altere para 1 domingo/mês se necessário.`);
+  }
+  if (totalDomingosPeriodo <= 2) {
+    alertasCLT.push(`ℹ️ O período selecionado tem apenas <strong>${totalDomingosPeriodo} domingo(s)</strong> (${labelPeriodo}). Para visualizar o ciclo completo de <strong>${domPadrao} domingo(s) de folga por mês</strong>, gere escalas de <strong>1 mês (4 semanas) ou mais</strong>.`);
+  }
+  if (maxDiasConsecutivosGlobal > 6) {
+    alertasCLT.push(`⚠️ Atenção CLT (OJ 410 TST): algum colaborador atingiu ${maxDiasConsecutivosGlobal} dias consecutivos trabalhados.`);
+  }
+
+  return {
+    id: 'esc_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+    titulo: titulo || `Escala ${labelPeriodo} (${formatBRDate(dataInicio)} a ${formatBRDate(dataFim)})`,
+    dataInicio,
+    dataFim,
+    labelPeriodo,
+    domingosPorMesConfig: domPadrao,
+    totalDias: todosDias.length,
+    criadoEm: new Date().toISOString(),
+    criadoPor: currentUser ? currentUser.name : 'Gestor',
+    auditoria: {
+      maxDiasConsecutivos: maxDiasConsecutivosGlobal,
+      conformeOJ410: maxDiasConsecutivosGlobal <= 6,
+      todosCumpremDomingo,
+      totalDomingosDistribuido,
+      totalConflitosCobertura,
+      conformeTotal: maxDiasConsecutivosGlobal <= 6 && todosCumpremDomingo && totalConflitosCobertura === 0,
+      alertas: alertasCLT
+    },
+    resumoColaboradores,
+    dias: diasProcessados
+  };
+}
+
+async function gerarEscalaCLT() {
+  const validos = escalaColaboradores
+    .map(c => ({ ...c, nome: (c.nome || '').trim(), funcao: (c.funcao || '').trim() }))
+    .filter(c => c.nome.length > 0);
+
+  if (validos.length === 0) {
+    alert('Informe pelo menos 1 colaborador com nome preenchido na Etapa 1 antes de gerar a escala.');
+    return;
+  }
+
+  const semFuncao = validos.filter(c => !c.funcao);
+  if (semFuncao.length > 0) {
+    const ok = confirm(`Os colaboradores (${semFuncao.map(s => s.nome).join(', ')}) estão sem função preenchida. Deseja gerar a escala mesmo assim?`);
+    if (!ok) return;
+  }
+
+  const periodo = calcularIntervaloPeriodoEscala();
+  const tituloInput = document.getElementById('escalaTituloInput')?.value?.trim();
+  const titulo = tituloInput || `Escala ${periodo.labelPeriodo} (${formatBRDate(periodo.dataInicio)} a ${formatBRDate(periodo.dataFim)})`;
+
+  // Ler regra de domingos selecionada no checkbox (2 ou 1 domingo/mês)
+  const domingosPorMes = document.getElementById('escalaCheck1Dom')?.checked ? 1 : 2;
+  escalaDomingosPorMesPadrao = domingosPorMes;
+
+  // Salvar colaboradores automaticamente em background
+  escalaColaboradores = validos;
+  salvarColaboradoresEscala(false);
+  renderEscalaColaboradores();
+  renderEscalaCoberturas();
+
+  escalaAtualGerada = construirEscalaCLTAlgoritmo(validos, periodo.dataInicio, periodo.dataFim, titulo, periodo.labelPeriodo, domingosPorMes);
+  renderEscalaResultado();
+
+  const resContainer = document.getElementById('escalaResultadoContainer');
+  if (resContainer) {
+    resContainer.classList.remove('hidden');
+    resContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function renderEscalaResultado() {
+  const esc = escalaAtualGerada;
+  if (!esc) return;
+
+  const aud = esc.auditoria || {};
+  const selo = document.getElementById('escalaResStatusSelo');
+  if (selo) {
+    if (aud.conformeTotal) {
+      selo.className = 'px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/40';
+      selo.textContent = '✓ 100% CONFORME CLT';
+    } else {
+      selo.className = 'px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase bg-amber-500/20 text-amber-400 border border-amber-500/40';
+      selo.textContent = '⚠ ATENÇÃO: VERIFICAR CONFLITOS';
+    }
+  }
+
+  const badgePeriodo = document.getElementById('escalaResPeriodoBadge');
+  if (badgePeriodo) badgePeriodo.textContent = `${esc.labelPeriodo} • ${formatBRDate(esc.dataInicio)} até ${formatBRDate(esc.dataFim)}`;
+
+  const elTitulo = document.getElementById('escalaResTitulo');
+  if (elTitulo) elTitulo.textContent = esc.titulo;
+
+  const elEq = document.getElementById('escalaKpiEquipe');
+  if (elEq) elEq.textContent = `${esc.resumoColaboradores.length} colaboradores`;
+
+  const elDias = document.getElementById('escalaKpiDias');
+  if (elDias) elDias.textContent = `${esc.totalDias} dias programados`;
+
+  const elMax = document.getElementById('escalaKpiMaxConsec');
+  if (elMax) {
+    elMax.textContent = `${aud.maxDiasConsecutivos || 0} dias`;
+    elMax.className = `text-lg font-black ${(aud.maxDiasConsecutivos || 0) <= 6 ? 'text-emerald-400' : 'text-red-400'}`;
+  }
+
+  const elDom = document.getElementById('escalaKpiDomingos');
+  if (elDom) elDom.textContent = `${aud.totalDomingosDistribuido || 0} folgas`;
+
+  const elDomSub = document.getElementById('escalaKpiDomingosSub');
+  if (elDomSub) {
+    const cfgDom = esc.domingosPorMesConfig === 1 ? 1 : 2;
+    elDomSub.textContent = cfgDom === 2 ? 'Regra: 2 domingos/mês' : 'Regra: Mín. 1 domingo/mês';
+  }
+
+  const elConf = document.getElementById('escalaKpiConflitos');
+  if (elConf) {
+    const nConf = aud.totalConflitosCobertura || 0;
+    elConf.textContent = nConf === 0 ? '0 conflitos' : `${nConf} conflito(s)`;
+    elConf.className = `text-lg font-black ${nConf === 0 ? 'text-emerald-400' : 'text-red-400'}`;
+  }
+
+  const elAlertas = document.getElementById('escalaAlertasCLT');
+  if (elAlertas) {
+    if (aud.alertas && aud.alertas.length > 0) {
+      elAlertas.innerHTML = aud.alertas.map(a => `<div>${a}</div>`).join('');
+      elAlertas.classList.remove('hidden');
+    } else {
+      elAlertas.classList.add('hidden');
+    }
+  }
+
+  // Popular dropdown de meses da grade
+  const meses = [...new Set(esc.dias.map(d => d.mesAno))].sort();
+  const selMes = document.getElementById('escalaFiltroMes');
+  if (selMes) {
+    selMes.innerHTML = meses.map(ym => {
+      const [ano, mes] = ym.split('-');
+      const nomeMes = MESES_PT[parseInt(mes, 10) - 1] || mes;
+      return `<option value="${ym}">${nomeMes} / ${ano}</option>`;
+    }).join('');
+    if (meses.length > 1) {
+      selMes.innerHTML += `<option value="TODOS">Todos os Meses (${esc.totalDias} dias)</option>`;
+    }
+  }
+
+  switchEscalaVisTab(escalaVisTabAtual || 'grade');
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function renderEscalaGrade() {
+  const esc = escalaAtualGerada;
+  const thead = document.getElementById('escalaGradeHead');
+  const tbody = document.getElementById('escalaGradeBody');
+  if (!esc || !thead || !tbody) return;
+
+  const mesSel = document.getElementById('escalaFiltroMes')?.value || 'TODOS';
+  const busca = (document.getElementById('escalaFiltroBusca')?.value || '').trim().toLowerCase();
+
+  const diasFiltrados = mesSel === 'TODOS' ? esc.dias : esc.dias.filter(d => d.mesAno === mesSel);
+  const colsFiltrados = esc.resumoColaboradores.filter(c => {
+    if (!busca) return true;
+    return c.nome.toLowerCase().includes(busca) || (c.funcao || '').toLowerCase().includes(busca);
+  });
+
+  thead.innerHTML = `
+    <tr class="bg-[#101814] text-gray-400 text-[10px] uppercase border-b border-[#1f2b23]">
+      <th class="py-2.5 px-3 sticky left-0 z-20 bg-[#101814] border-r border-[#1f2b23] min-w-[180px]">Colaborador / Função</th>
+      <th class="py-2.5 px-2 text-center border-r border-[#1f2b23] min-w-[68px]">Fixa</th>
+      ${diasFiltrados.map(d => {
+        const [, mm, dd] = d.data.split('-');
+        const isDom = d.diaSemana === 0;
+        return `
+          <th class="py-2 px-1.5 text-center min-w-[46px] border-r border-[#18221c] ${isDom ? 'bg-sky-950/50 text-sky-300' : ''}">
+            <div class="font-black text-[11px] ${isDom ? 'text-sky-300' : 'text-white'}">${dd}/${mm}</div>
+            <div class="text-[9px] ${isDom ? 'text-sky-400 font-bold' : 'text-gray-500'}">${DIAS_SEMANA_CURTO[d.diaSemana]}</div>
+          </th>
+        `;
+      }).join('')}
+    </tr>
+  `;
+
+  if (colsFiltrados.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="${diasFiltrados.length + 2}" class="py-6 text-center text-gray-500 text-xs">Nenhum colaborador encontrado para o filtro.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = colsFiltrados.map(col => `
+    <tr class="hover:bg-[#111a15] transition-colors">
+      <td class="py-2 px-3 sticky left-0 z-10 bg-[#0e1411] border-r border-[#1f2b23]">
+        <div class="font-bold text-white text-xs leading-tight">${escapeHtmlAttr(col.nome)}</div>
+        <div class="text-[10px] text-cyan-400">${escapeHtmlAttr(col.funcao)}</div>
+      </td>
+      <td class="py-2 px-2 text-center border-r border-[#1f2b23] text-[10px] font-bold text-emerald-400">
+        ${DIAS_SEMANA_CURTO[col.folgaFixaDia] || '-'}
+      </td>
+      ${diasFiltrados.map(d => {
+        const cell = d.statusPorColaborador && d.statusPorColaborador[col.id];
+        const isDom = d.diaSemana === 0;
+        let badgeHtml = `<span class="text-gray-500 text-[10px] font-semibold">T</span>`;
+        let titleTxt = `${col.nome} — Trabalho normal em ${formatBRDate(d.data)}`;
+
+        if (cell) {
+          if (cell.conflito) {
+            const label = cell.tipo === 'FOLGA_DOMINGO' ? 'DOM!' : (cell.tipo === 'FOLGA_FIXA' ? 'FLG!' : 'COB!');
+            badgeHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-red-500/25 text-red-300 border border-red-500/60 font-black text-[9px]">${label}</span>`;
+            titleTxt = `CONFLITO em ${formatBRDate(d.data)}: ${cell.conflito}`;
+          } else if (cell.tipo === 'FOLGA_DOMINGO') {
+            badgeHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-300 border border-sky-500/40 font-black text-[9px]">DOM</span>`;
+            titleTxt = `${col.nome} — Folga de Domingo (CLT) em ${formatBRDate(d.data)}${col.cobertoPorNome ? ' | Coberto por: ' + col.cobertoPorNome : ''}`;
+          } else if (cell.tipo === 'FOLGA_FIXA') {
+            badgeHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-black text-[9px]">FOLGA</span>`;
+            titleTxt = `${col.nome} — Folga Fixa Semanal em ${formatBRDate(d.data)}${col.cobertoPorNome ? ' | Coberto por: ' + col.cobertoPorNome : ''}`;
+          } else if (cell.tipo === 'COBERTURA') {
+            const nomes = (cell.cobrindoNomes || []).join(', ');
+            badgeHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-black text-[9px]">COB</span>`;
+            titleTxt = `${col.nome} — Cobrindo folga de: ${nomes} (${formatBRDate(d.data)})`;
+          }
+        }
+
+        return `
+          <td title="${escapeHtmlAttr(titleTxt)}" class="py-1.5 px-1 text-center border-r border-[#17201b] ${isDom ? 'bg-sky-950/20' : ''}">
+            ${badgeHtml}
+          </td>
+        `;
+      }).join('')}
+    </tr>
+  `).join('');
+}
+
+function renderEscalaResumoEquipe() {
+  const esc = escalaAtualGerada;
+  const tbody = document.getElementById('escalaResumoEquipeBody');
+  if (!esc || !tbody) return;
+
+  tbody.innerHTML = esc.resumoColaboradores.map(r => {
+    const okCLT = r.maxDiasConsecutivos <= 6 && r.cumpreDomingoMinimo;
+    const domStr = (r.datasDomingos && r.datasDomingos.length > 0) ? r.datasDomingos.join(', ') : '-';
+    const cobreStr = (r.cobreNomes && r.cobreNomes.length > 0) ? r.cobreNomes.join(', ') : '-';
+
+    return `
+      <tr class="hover:bg-[#111a15] transition-colors">
+        <td class="py-2.5 px-3 font-bold text-white whitespace-nowrap">${escapeHtmlAttr(r.nome)}</td>
+        <td class="py-2.5 px-3 text-cyan-400 whitespace-nowrap">${escapeHtmlAttr(r.funcao)}</td>
+        <td class="py-2.5 px-3 font-bold text-emerald-400 whitespace-nowrap">${DIAS_SEMANA_COMPLETO[r.folgaFixaDia] || '-'}</td>
+        <td class="py-2.5 px-3 text-gray-300 whitespace-nowrap">${escapeHtmlAttr(r.cobertoPorNome || 'Sem substituto')}</td>
+        <td class="py-2.5 px-3 text-amber-300">${escapeHtmlAttr(cobreStr)}</td>
+        <td class="py-2.5 px-3 text-center font-bold text-white">${r.totalFolgasFixas}</td>
+        <td class="py-2.5 px-3 text-center font-bold text-sky-400">${r.totalDomingosFolga}</td>
+        <td class="py-2.5 px-3 text-[11px] text-sky-300/90">${domStr}</td>
+        <td class="py-2.5 px-3 text-center font-bold ${r.maxDiasConsecutivos <= 6 ? 'text-emerald-400' : 'text-red-400'}">${r.maxDiasConsecutivos}d</td>
+        <td class="py-2.5 px-3 text-center whitespace-nowrap">
+          ${okCLT
+            ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">CONFORME</span>'
+            : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">VERIFICAR</span>'
+          }
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderEscalaCoberturasDiarias() {
+  const esc = escalaAtualGerada;
+  const tbody = document.getElementById('escalaCoberturasDiariasBody');
+  if (!esc || !tbody) return;
+
+  const mesSel = document.getElementById('escalaFiltroMes')?.value || 'TODOS';
+  const busca = (document.getElementById('escalaFiltroBusca')?.value || '').trim().toLowerCase();
+  const diasFiltrados = mesSel === 'TODOS' ? esc.dias : esc.dias.filter(d => d.mesAno === mesSel);
+
+  const linhas = [];
+  diasFiltrados.forEach(d => {
+    const folgas = (d.folgas || []).filter(f => {
+      if (!busca) return true;
+      return f.nome.toLowerCase().includes(busca) ||
+             (f.funcao || '').toLowerCase().includes(busca) ||
+             (f.cobertoPorNome || '').toLowerCase().includes(busca);
+    });
+
+    folgas.forEach(f => {
+      const isDom = f.tipo === 'FOLGA_DOMINGO';
+      linhas.push(`
+        <tr class="hover:bg-[#111a15] transition-colors">
+          <td class="py-2 px-3 font-mono text-[11px] text-gray-300 whitespace-nowrap">${formatBRDate(d.data)}</td>
+          <td class="py-2 px-3 whitespace-nowrap ${d.diaSemana === 0 ? 'text-sky-400 font-bold' : 'text-gray-400'}">${DIAS_SEMANA_COMPLETO[d.diaSemana]}</td>
+          <td class="py-2 px-3 font-bold text-white whitespace-nowrap">${escapeHtmlAttr(f.nome)}</td>
+          <td class="py-2 px-3 text-cyan-400 whitespace-nowrap">${escapeHtmlAttr(f.funcao)}</td>
+          <td class="py-2 px-3 whitespace-nowrap">
+            ${isDom
+              ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40">Domingo (CLT)</span>'
+              : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">Folga Fixa</span>'
+            }
+          </td>
+          <td class="py-2 px-3 font-semibold ${f.cobertoPorNome ? 'text-amber-300' : 'text-gray-500'} whitespace-nowrap">
+            ${escapeHtmlAttr(f.cobertoPorNome || 'Sem substituto fixo')}
+          </td>
+          <td class="py-2 px-3 text-center whitespace-nowrap">
+            ${f.conflito
+              ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/40" title="${escapeHtmlAttr(f.conflito)}">CONFLITO</span>`
+              : '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">OK</span>'
+            }
+          </td>
+        </tr>
+      `);
+    });
+  });
+
+  if (linhas.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-gray-500 text-xs">Nenhuma folga programada para o filtro selecionado.</td></tr>`;
+  } else {
+    tbody.innerHTML = linhas.join('');
+  }
+}
+
+async function salvarEscalaAtual() {
+  if (!escalaAtualGerada) {
+    alert('Gere uma escala primeiro antes de salvar.');
+    return;
+  }
+
+  const ok = confirm(`Deseja salvar a escala "${escalaAtualGerada.titulo}" (${escalaAtualGerada.totalDias} dias) no histórico do sistema?`);
+  if (!ok) return;
+
+  try {
+    const res = await fetch('/api/escala/salvar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        escala: escalaAtualGerada,
+        colaboradores: escalaColaboradores
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Erro ao salvar escala.');
+      return;
+    }
+
+    escalaSalvas = data.escalasSalvas || [];
+    const countEl = document.getElementById('escalaSalvasCount');
+    if (countEl) countEl.textContent = escalaSalvas.length;
+
+    alert('Escala salva com sucesso no banco de dados!');
+  } catch (err) {
+    console.error(err);
+    alert('Erro de conexão ao salvar escala.');
+  }
+}
+
+function renderEscalasSalvasList() {
+  const container = document.getElementById('escalaSalvasList');
+  if (!container) return;
+
+  if (!escalaSalvas || escalaSalvas.length === 0) {
+    container.innerHTML = `<div class="col-span-full py-10 text-center text-xs text-gray-500">Nenhuma escala salva no histórico ainda. Gere uma escala na aba "Montar Escala" e clique em "Salvar Escala".</div>`;
+    return;
+  }
+
+  container.innerHTML = escalaSalvas.map(esc => {
+    const aud = esc.auditoria || {};
+    const dtCriado = esc.criadoEm ? new Date(esc.criadoEm).toLocaleString('pt-BR') : '-';
+    return `
+      <div class="bg-[#111814] border border-[#1d2a23] rounded-2xl p-4 flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${aud.conformeTotal ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'}">
+              ${aud.conformeTotal ? 'CONFORME CLT' : 'COM ALERTAS'}
+            </span>
+            <span class="text-[10px] text-gray-500">${dtCriado}</span>
+          </div>
+          <h4 class="text-sm font-bold text-white">${escapeHtmlAttr(esc.titulo)}</h4>
+          <p class="text-[11px] text-cyan-400 font-medium mt-0.5">
+            ${formatBRDate(esc.dataInicio)} até ${formatBRDate(esc.dataFim)} (${esc.totalDias} dias • ${(esc.resumoColaboradores || []).length} colaboradores)
+          </p>
+          <p class="text-[10px] text-gray-400 mt-1">
+            Máx. consecutivos: <strong>${aud.maxDiasConsecutivos || 0}d</strong> • Domingos: <strong>${aud.totalDomingosDistribuido || 0}</strong> • Conflitos: <strong>${aud.totalConflitosCobertura || 0}</strong>
+          </p>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#19241e]">
+          <button type="button" onclick="carregarEscalaSalva('${esc.id}')" class="px-3 py-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 font-bold rounded-lg text-xs flex items-center gap-1 transition">
+            <i data-lucide="eye" class="w-3.5 h-3.5"></i> Visualizar
+          </button>
+          <button type="button" onclick="excluirEscalaSalva('${esc.id}', '${escapeHtmlAttr(esc.titulo)}')" class="px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 font-bold rounded-lg text-xs flex items-center gap-1 transition">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Excluir
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function carregarEscalaSalva(id) {
+  const esc = escalaSalvas.find(e => e.id === id);
+  if (!esc) return;
+  escalaAtualGerada = esc;
+  switchEscalaSubtab('montar');
+  renderEscalaResultado();
+  const resContainer = document.getElementById('escalaResultadoContainer');
+  if (resContainer) {
+    resContainer.classList.remove('hidden');
+    resContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+async function excluirEscalaSalva(id, titulo) {
+  const ok = confirm(`Deseja realmente EXCLUIR a escala salva "${titulo}"?\n\nEsta ação não poderá ser desfeita.`);
+  if (!ok) return;
+
+  try {
+    const res = await fetch('/api/escala/' + id, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Erro ao excluir escala.');
+      return;
+    }
+    escalaSalvas = data.escalasSalvas || [];
+    const countEl = document.getElementById('escalaSalvasCount');
+    if (countEl) countEl.textContent = escalaSalvas.length;
+    renderEscalasSalvasList();
+    alert('Escala excluída com sucesso!');
+  } catch (err) {
+    console.error(err);
+    alert('Erro de conexão ao excluir escala.');
+  }
+}
+
+function exportarEscalaPDF() {
+  const esc = escalaAtualGerada;
+  if (!esc) return;
+  if (!window.jspdf) {
+    alert('Biblioteca PDF indisponível no navegador.');
+    return;
+  }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF('landscape', 'mm', 'a4');
+
+  // Página 1: Resumo da Equipe e Conformidade CLT
+  doc.setFontSize(14);
+  doc.setTextColor(16, 185, 129);
+  doc.text('ESCALA DE TRABALHO (CLT - 6x1 / FOLGA FIXA + DOMINGO MENSAL)', 14, 14);
+
+  doc.setFontSize(9);
+  doc.setTextColor(80, 80, 80);
+  doc.text(`${esc.titulo}  |  Período: ${formatBRDate(esc.dataInicio)} a ${formatBRDate(esc.dataFim)} (${esc.totalDias} dias)  |  Gerado em: ${new Date().toLocaleDateString('pt-BR')}`, 14, 20);
+  doc.text(`Auditoria CLT: Máx. Consecutivos = ${esc.auditoria?.maxDiasConsecutivos || 0} dias (Limite OJ 410 TST: 6d)  |  Domingos Distribuídos = ${esc.auditoria?.totalDomingosDistribuido || 0}  |  Conflitos = ${esc.auditoria?.totalConflitosCobertura || 0}`, 14, 25);
+
+  const resumoBody = esc.resumoColaboradores.map(r => [
+    r.nome,
+    r.funcao,
+    DIAS_SEMANA_COMPLETO[r.folgaFixaDia] || '-',
+    r.cobertoPorNome || 'Sem substituto',
+    (r.cobreNomes && r.cobreNomes.length > 0) ? r.cobreNomes.join(', ') : '-',
+    String(r.totalFolgasFixas),
+    String(r.totalDomingosFolga),
+    (r.datasDomingos || []).join(', ') || '-',
+    `${r.maxDiasConsecutivos}d`,
+    (r.maxDiasConsecutivos <= 6 && r.cumpreDomingoMinimo) ? 'CONFORME' : 'VERIFICAR'
+  ]);
+
+  doc.autoTable({
+    startY: 30,
+    head: [['Colaborador', 'Função', 'Folga Fixa', 'Coberto Por', 'Cobre Folga De', 'Fixas', 'Doms', 'Datas Domingos', 'Máx.', 'CLT']],
+    body: resumoBody,
+    theme: 'grid',
+    styles: { fontSize: 7.5, cellPadding: 1.8 },
+    headStyles: { fillColor: [15, 35, 30], textColor: [255, 255, 255], fontStyle: 'bold' }
+  });
+
+  // Páginas seguintes: Grade Mensal (dividida em quinzenas para máxima legibilidade no mural)
+  const meses = [...new Set(esc.dias.map(d => d.mesAno))].sort();
+  meses.forEach(ym => {
+    const diasMes = esc.dias.filter(d => d.mesAno === ym);
+    const [ano, mes] = ym.split('-');
+    const nomeMes = MESES_PT[parseInt(mes, 10) - 1] || mes;
+
+    // Dividir em blocos de até 16 dias por tabela
+    for (let i = 0; i < diasMes.length; i += 16) {
+      const bloco = diasMes.slice(i, i + 16);
+      doc.addPage('a4', 'landscape');
+      doc.setFontSize(12);
+      doc.setTextColor(14, 116, 144);
+      const parteLabel = diasMes.length > 16 ? (i === 0 ? ' (1ª Quinzena)' : ' (2ª Quinzena)') : '';
+      doc.text(`ESCALA MENSAL: ${nomeMes.toUpperCase()} / ${ano}${parteLabel}`, 14, 14);
+      doc.setFontSize(8);
+      doc.setTextColor(90, 90, 90);
+      doc.text('Legenda: T = Trabalho  |  FLG = Folga Fixa Semanal  |  DOM = Folga de Domingo (CLT)  |  COB = Cobrindo Folga de Colega', 14, 19);
+
+      const head = ['Colaborador', 'Função', ...bloco.map(d => `${d.data.slice(8, 10)}\n${DIAS_SEMANA_CURTO[d.diaSemana]}`)];
+      const body = esc.resumoColaboradores.map(col => [
+        col.nome,
+        col.funcao,
+        ...bloco.map(d => {
+          const cell = d.statusPorColaborador && d.statusPorColaborador[col.id];
+          if (!cell) return 'T';
+          if (cell.tipo === 'FOLGA_DOMINGO') return 'DOM';
+          if (cell.tipo === 'FOLGA_FIXA') return 'FLG';
+          if (cell.tipo === 'COBERTURA') {
+            const primeiroNome = (cell.cobrindoNomes && cell.cobrindoNomes[0]) ? cell.cobrindoNomes[0].split(' ')[0].slice(0, 6) : '';
+            return primeiroNome ? `COB\n${primeiroNome}` : 'COB';
+          }
+          return 'T';
+        })
+      ]);
+
+      doc.autoTable({
+        startY: 23,
+        head: [head],
+        body,
+        theme: 'grid',
+        styles: { fontSize: 6.5, cellPadding: 1.3, halign: 'center', valign: 'middle' },
+        columnStyles: {
+          0: { halign: 'left', cellWidth: 34, fontStyle: 'bold' },
+          1: { halign: 'left', cellWidth: 26 }
+        },
+        headStyles: { fillColor: [14, 30, 40], textColor: [255, 255, 255], fontSize: 6.5 },
+        didParseCell: function (data) {
+          if (data.section === 'body' && data.column.index >= 2) {
+            const val = String(data.cell.raw || '');
+            if (val === 'DOM') {
+              data.cell.styles.fillColor = [224, 242, 254];
+              data.cell.styles.textColor = [3, 105, 161];
+              data.cell.styles.fontStyle = 'bold';
+            } else if (val === 'FLG') {
+              data.cell.styles.fillColor = [209, 250, 229];
+              data.cell.styles.textColor = [4, 120, 87];
+              data.cell.styles.fontStyle = 'bold';
+            } else if (val.startsWith('COB')) {
+              data.cell.styles.fillColor = [254, 243, 199];
+              data.cell.styles.textColor = [180, 83, 9];
+              data.cell.styles.fontStyle = 'bold';
+            }
+          }
+        }
+      });
+    }
+  });
+
+  const safeName = String(esc.titulo || 'escala_trabalho').replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`${safeName}.pdf`);
+}
+
+async function exportarEscalaExcel() {
+  const esc = escalaAtualGerada;
+  if (!esc) return;
+
+  try {
+    const res = await fetch('/api/escala/export/excel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ escala: esc })
+    });
+
+    if (!res.ok) {
+      alert('Erro ao gerar planilha Excel da escala.');
+      return;
+    }
+
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName = String(esc.titulo || 'escala_trabalho').replace(/[^a-zA-Z0-9_-]/g, '_');
+    a.download = `${safeName}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error(err);
+    alert('Erro de conexão ao exportar Excel.');
   }
 }

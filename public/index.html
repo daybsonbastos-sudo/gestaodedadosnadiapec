@@ -91,6 +91,9 @@
         <button onclick="navigateTo('estoque')" id="nav-estoque" class="nav-btn hidden flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-white hover:bg-[#18221c] transition-colors">
           <i data-lucide="boxes" class="w-4 h-4"></i> Estoques
         </button>
+        <button onclick="navigateTo('escala')" id="nav-escala" class="nav-btn hidden flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-white hover:bg-[#18221c] transition-colors">
+          <i data-lucide="calendar-check-2" class="w-4 h-4"></i> Escala
+        </button>
         <button onclick="navigateTo('dashboard')" id="nav-dashboard" class="nav-btn hidden flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-white hover:bg-[#18221c] transition-colors">
           <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Dashboard
         </button>
@@ -348,7 +351,24 @@
           </div>
         </div>
 
-        <!-- Card 6: Dashboard & Histórico -->
+        <!-- Card 6: Escala de Trabalho (CLT) -->
+        <div id="card-acc-escala" onclick="navigateTo('escala')" class="cursor-pointer group bg-[#0e1411] border border-[#1a241f] hover:border-cyan-500/40 rounded-2xl p-6 transition-all duration-200 hover:-translate-y-1 flex flex-col justify-between">
+          <div>
+            <div class="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 mb-4 group-hover:scale-105 transition-transform">
+              <i data-lucide="calendar-check-2" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-bold text-white group-hover:text-cyan-400 transition-colors">Escala de Trabalho</h3>
+            <p class="text-xs text-gray-400 mt-1.5 leading-relaxed">
+              Crie escalas de 1 semana a 6 meses conforme a CLT, com folga fixa semanal, domingo mensal e cobertura automática.
+            </p>
+          </div>
+          <div class="mt-8 pt-4 border-t border-[#17201b] flex items-center justify-between text-xs text-cyan-400 font-medium">
+            <span id="cardEscalaSummary">EQUIPE & ESCALAS CLT</span>
+            <i data-lucide="arrow-up-right" class="w-4 h-4 text-cyan-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"></i>
+          </div>
+        </div>
+
+        <!-- Card 7: Dashboard & Histórico -->
         <div id="card-acc-dashboard" onclick="navigateTo('dashboard')" class="cursor-pointer group bg-[#0e1411] border border-[#1a241f] hover:border-emerald-500/40 rounded-2xl p-6 transition-all duration-200 hover:-translate-y-1 flex flex-col justify-between">
           <div>
             <div class="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-4 group-hover:scale-105 transition-transform">
@@ -1194,6 +1214,370 @@
 
     </div>
 
+    <!-- VIEW 8: ESCALA DE TRABALHO (LEGISLAÇÃO CLT - 6x1 / FOLGA FIXA + DOMINGO MENSAL) -->
+    <div id="view-escala" class="hidden space-y-6">
+      <!-- Cabeçalho & Abas -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-cyan-500/20 text-cyan-400 border border-cyan-500/40">Legislação Trabalhista CLT</span>
+            <span class="text-xs text-gray-500">•</span>
+            <span class="text-xs text-gray-400 font-medium">Art. 67 CLT • OJ 410 TST • Lei 10.101/2000</span>
+          </div>
+          <h2 class="text-xl font-bold text-white flex items-center gap-2 mt-1">
+            <i data-lucide="calendar-check-2" class="w-5 h-5 text-cyan-400"></i>
+            Escala de Trabalho & Controle de Folgas
+          </h2>
+          <p class="text-xs text-gray-400 mt-0.5">Cadastre a equipe, defina quem cobre a folga de quem e gere escalas de 1 semana a 6 meses com 1 folga fixa semanal e 1 ou 2 domingos de folga por mês</p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button id="tabEscalaMontar" onclick="switchEscalaSubtab('montar')" class="px-4 py-2 rounded-xl text-xs font-bold bg-cyan-500 text-black shadow-md transition flex items-center gap-1.5">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4"></i> Montar Escala
+          </button>
+          <button id="tabEscalaSalvas" onclick="switchEscalaSubtab('salvas')" class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#141d18] border border-[#233128] text-gray-300 hover:text-white transition flex items-center gap-1.5">
+            <i data-lucide="archive" class="w-4 h-4"></i> Escalas Salvas (<span id="escalaSalvasCount">0</span>)
+          </button>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 1: MONTAR & GERAR ESCALA -->
+      <div id="subview-escala-montar" class="space-y-6">
+
+        <!-- ETAPA 1: CADASTRO DE COLABORADORES -->
+        <div class="bg-[#0e1411] border border-[#1b2520] rounded-2xl p-5 space-y-4 shadow-xl">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#18221c] pb-3">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 font-black text-sm">1</div>
+              <div>
+                <h3 class="text-sm font-bold text-white">Colaboradores e Funções</h3>
+                <p class="text-[11px] text-gray-400">Informe o nome e a função de cada colaborador. Clique no botão <strong>+</strong> para acrescentar mais colaboradores.</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="salvarColaboradoresEscala(true)" class="px-3 py-1.5 bg-[#141d18] hover:bg-[#1c2822] border border-[#24332a] text-gray-300 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition">
+                <i data-lucide="save" class="w-3.5 h-3.5 text-emerald-400"></i> Salvar Equipe
+              </button>
+              <button type="button" onclick="adicionarColaboradorEscala()" class="px-3.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition">
+                <i data-lucide="plus" class="w-4 h-4"></i> Adicionar Colaborador
+              </button>
+            </div>
+          </div>
+
+          <datalist id="listaFuncoesConfinamento">
+            <option value="Tratorista / Vagão">
+            <option value="Operador de Pá Carregadeira">
+            <option value="Vaqueiro / Ronda">
+            <option value="Leiturista de Cocho">
+            <option value="Auxiliar de Manejo">
+            <option value="Fábrica de Ração">
+            <option value="Manutenção / Mecânico">
+            <option value="Cozinheira / Cantina">
+            <option value="Serviços Gerais">
+            <option value="Folguista / Coringa">
+            <option value="Encarregado / Supervisor">
+            <option value="Portaria / Vigia">
+          </datalist>
+
+          <div class="overflow-x-auto custom-scrollbar">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead class="bg-[#121a15] text-gray-400 uppercase font-semibold text-[10px] tracking-wider border-b border-[#1f2b23]">
+                <tr>
+                  <th class="py-2.5 px-3 w-10 text-center">#</th>
+                  <th class="py-2.5 px-3">Nome do Colaborador *</th>
+                  <th class="py-2.5 px-3">Função / Cargo *</th>
+                  <th class="py-2.5 px-3">Folga Fixa Semanal</th>
+                  <th class="py-2.5 px-3">Regra de Domingo (CLT)</th>
+                  <th class="py-2.5 px-3 w-16 text-center">Remover</th>
+                </tr>
+              </thead>
+              <tbody id="escalaColaboradoresBody" class="divide-y divide-[#17201b]">
+                <!-- Renderizado dinamicamente -->
+              </tbody>
+            </table>
+          </div>
+
+          <div class="flex items-center justify-between pt-1">
+            <span id="escalaTotalColabsLabel" class="text-[11px] text-gray-400 font-medium">0 colaboradores cadastrados</span>
+            <button type="button" onclick="adicionarColaboradorEscala()" class="px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 font-bold rounded-xl text-xs flex items-center gap-1 transition">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> + Acrescentar Colaborador
+            </button>
+          </div>
+        </div>
+
+        <!-- ETAPA 2: COBERTURA DE FOLGAS ("QUEM COBRE FOLGA DE QUEM") -->
+        <div class="bg-[#0e1411] border border-[#1b2520] rounded-2xl p-5 space-y-4 shadow-xl">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#18221c] pb-3">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-black text-sm">2</div>
+              <div>
+                <h3 class="text-sm font-bold text-white">Cobertura de Folgas (Quem Cobre Quem)</h3>
+                <p class="text-[11px] text-gray-400">Defina qual colaborador cobre a folga de cada colega. O sistema garante automaticamente que eles nunca folguem no mesmo dia.</p>
+              </div>
+            </div>
+            <span id="escalaCoberturaStatusResumo" class="text-[11px] px-2.5 py-1 rounded-lg bg-[#141d18] border border-[#233128] text-gray-300 font-medium">
+              Configure as coberturas abaixo
+            </span>
+          </div>
+
+          <div id="escalaCoberturaGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <!-- Renderizado dinamicamente -->
+          </div>
+
+          <div id="escalaCoberturaAvisos" class="hidden bg-amber-950/30 border border-amber-500/40 rounded-xl p-3 text-xs text-amber-300 space-y-1"></div>
+        </div>
+
+        <!-- ETAPA 3: PERÍODO E GERAÇÃO DA ESCALA (1 SEMANA A 6 MESES) -->
+        <div class="bg-[#0e1411] border border-[#1b2520] rounded-2xl p-5 space-y-4 shadow-xl">
+          <div class="flex items-center gap-3 border-b border-[#18221c] pb-3">
+            <div class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-black text-sm">3</div>
+            <div>
+              <h3 class="text-sm font-bold text-white">Período da Escala & Geração Automática (CLT)</h3>
+              <p class="text-[11px] text-gray-400">Escolha a data inicial e quantas escalas deseja gerar (de 1 semana até 6 meses).</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-400 mb-1">Nome / Identificação da Escala</label>
+              <input type="text" id="escalaTituloInput" placeholder="Ex: Escala Confinamento 1º Trimestre" class="w-full bg-[#121915] border border-[#1f2b24] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-400 mb-1">Data Inicial da Escala *</label>
+              <input type="date" id="escalaDataInicio" onchange="atualizarPreviewPeriodoEscala()" class="w-full bg-[#121915] border border-[#1f2b24] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-gray-400 mb-1">Período / Duração (1 sem a 6 meses) *</label>
+              <select id="escalaPeriodoPreset" onchange="onPeriodoEscalaPresetChange()" class="w-full bg-[#121915] border border-[#1f2b24] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer font-semibold">
+                <option value="1w">1 Semana (7 dias)</option>
+                <option value="2w">2 Semanas (14 dias)</option>
+                <option value="3w">3 Semanas (21 dias)</option>
+                <option value="1m" selected>1 Mês (4 semanas / ciclo mensal)</option>
+                <option value="2m">2 Meses (~60 dias)</option>
+                <option value="3m">3 Meses (~90 dias)</option>
+                <option value="4m">4 Meses (~120 dias)</option>
+                <option value="5m">5 Meses (~150 dias)</option>
+                <option value="6m">6 Meses (~180 dias)</option>
+                <option value="custom">Personalizado (1 a 26 semanas)</option>
+              </select>
+            </div>
+
+            <div id="blocoEscalaSemanasCustom" class="hidden">
+              <label class="block text-[11px] font-semibold text-gray-400 mb-1">Quantidade de Semanas (1 a 26)</label>
+              <input type="number" id="escalaSemanasCustom" min="1" max="26" value="4" oninput="atualizarPreviewPeriodoEscala()" class="w-full bg-[#121915] border border-[#1f2b24] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500 font-bold">
+            </div>
+
+            <div id="blocoEscalaPreviewPeriodo" class="bg-[#121915] border border-[#1e2a22] rounded-xl px-3 py-2 flex flex-col justify-center">
+              <span class="text-[10px] text-gray-400 uppercase font-semibold">Intervalo Calculado</span>
+              <span id="escalaPeriodoPreviewText" class="text-xs font-bold text-cyan-400 mt-0.5">-</span>
+            </div>
+          </div>
+
+          <!-- CHECKBOX: QUANTIDADE DE DOMINGOS DE FOLGA POR MÊS -->
+          <div class="bg-[#0b1114] border border-sky-500/25 rounded-xl p-4 space-y-2.5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <i data-lucide="sun" class="w-4 h-4 text-sky-400"></i>
+                <span class="text-xs font-bold text-white">Domingos de Folga por Mês (além da folga fixa na semana):</span>
+              </div>
+              <span class="text-[10px] text-sky-400/90 font-semibold">Marque a regra desejada para esta escala</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label id="labelCheck2Dom" class="cursor-pointer flex items-start gap-3 p-3 rounded-xl border border-sky-500/50 bg-sky-500/15 transition">
+                <input type="checkbox" id="escalaCheck2Dom" checked onchange="selecionarDomingosEscala(2)" class="mt-0.5 w-4 h-4 rounded accent-sky-500 cursor-pointer">
+                <div>
+                  <div class="text-xs font-bold text-sky-300">2 Domingos de folga por mês (Padrão)</div>
+                  <div class="text-[10px] text-gray-300 mt-0.5">1 folga fixa na semana (Seg–Sáb) + 2 domingos alternados no mês (a cada 15 dias)</div>
+                </div>
+              </label>
+
+              <label id="labelCheck1Dom" class="cursor-pointer flex items-start gap-3 p-3 rounded-xl border border-[#1f2b24] bg-[#111814] hover:bg-[#151f1a] transition">
+                <input type="checkbox" id="escalaCheck1Dom" onchange="selecionarDomingosEscala(1)" class="mt-0.5 w-4 h-4 rounded accent-emerald-500 cursor-pointer">
+                <div>
+                  <div class="text-xs font-bold text-gray-200">1 Domingo de folga por mês (Mínimo CLT)</div>
+                  <div class="text-[10px] text-gray-400 mt-0.5">1 folga fixa na semana (Seg–Sáb) + mínimo de 1 domingo de folga garantido no mês</div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Regra Legal Aplicada + Botão Gerar -->
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-3 border-t border-[#18221c]">
+            <div class="flex items-start gap-2.5 text-[11px] text-gray-300 bg-[#111915] border border-[#1d2b23] rounded-xl px-3.5 py-2.5">
+              <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>
+              <div id="escalaRegraResumoTexto">
+                <strong class="text-emerald-400">Conformidade Trabalhista Garantida:</strong>
+                Cada colaborador recebe <strong>1 folga fixa semanal</strong> (Seg–Sáb) e <strong>2 domingos de folga por mês</strong>, respeitando o limite máximo de <strong>6 dias consecutivos trabalhados</strong> (Art. 67 CLT / OJ 410 TST) e sem conflito entre titular e substituto.
+              </div>
+            </div>
+
+            <button type="button" onclick="gerarEscalaCLT()" class="px-6 py-3 bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-black font-black rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/60 transition shrink-0">
+              <i data-lucide="sparkles" class="w-4 h-4"></i> Gerar Escala Inteligente (CLT)
+            </button>
+          </div>
+        </div>
+
+        <!-- ÁREA DE RESULTADO DA ESCALA GERADA -->
+        <div id="escalaResultadoContainer" class="hidden space-y-5">
+
+          <!-- Cabeçalho do Resultado + Botões Salvar / PDF / Excel -->
+          <div class="bg-gradient-to-r from-[#0d191e] via-[#0e1b18] to-[#0d191e] border border-cyan-500/30 rounded-2xl p-5 space-y-4 shadow-2xl">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span id="escalaResStatusSelo" class="px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">100% CONFORME CLT</span>
+                  <span id="escalaResPeriodoBadge" class="text-xs text-cyan-300 font-semibold">-</span>
+                </div>
+                <h3 id="escalaResTitulo" class="text-lg font-black text-white mt-1">Escala Gerada</h3>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="salvarEscalaAtual()" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition">
+                  <i data-lucide="save" class="w-4 h-4"></i> Salvar Escala
+                </button>
+                <button type="button" onclick="exportarEscalaPDF()" class="px-3.5 py-2 bg-[#101b24] border border-[#1b2d3d] hover:bg-[#152433] text-sky-400 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition">
+                  <i data-lucide="file-text" class="w-4 h-4"></i> Exportar PDF
+                </button>
+                <button type="button" onclick="exportarEscalaExcel()" class="px-3.5 py-2 bg-[#101e17] border border-[#1d3629] hover:bg-[#15291f] text-emerald-400 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition">
+                  <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Exportar Excel
+                </button>
+              </div>
+            </div>
+
+            <!-- 4 KPIs de Auditoria CLT -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div class="bg-[#091013] border border-[#18272e] rounded-xl p-3">
+                <span class="text-[10px] font-bold text-gray-400 uppercase block">Equipe & Período</span>
+                <span id="escalaKpiEquipe" class="text-lg font-black text-white">-</span>
+                <span id="escalaKpiDias" class="text-[10px] text-cyan-400 block">-</span>
+              </div>
+              <div class="bg-[#091013] border border-[#18272e] rounded-xl p-3">
+                <span class="text-[10px] font-bold text-gray-400 uppercase block">Máx. Dias Consecutivos</span>
+                <span id="escalaKpiMaxConsec" class="text-lg font-black text-emerald-400">6 dias</span>
+                <span class="text-[10px] text-gray-400 block">Limite OJ 410 TST: 6 dias</span>
+              </div>
+              <div class="bg-[#091013] border border-[#18272e] rounded-xl p-3">
+                <span class="text-[10px] font-bold text-gray-400 uppercase block">Domingos de Folga</span>
+                <span id="escalaKpiDomingos" class="text-lg font-black text-sky-400">0</span>
+                <span id="escalaKpiDomingosSub" class="text-[10px] text-sky-400/80 block">Mín. 1 dom/mês garantido</span>
+              </div>
+              <div class="bg-[#091013] border border-[#18272e] rounded-xl p-3">
+                <span class="text-[10px] font-bold text-gray-400 uppercase block">Cobertura de Folgas</span>
+                <span id="escalaKpiConflitos" class="text-lg font-black text-emerald-400">0 conflitos</span>
+                <span class="text-[10px] text-gray-400 block">Substituições validadas</span>
+              </div>
+            </div>
+
+            <!-- Alertas / Observações da Auditoria CLT -->
+            <div id="escalaAlertasCLT" class="hidden bg-amber-950/40 border border-amber-500/40 rounded-xl p-3.5 text-xs text-amber-200 space-y-1.5"></div>
+          </div>
+
+          <!-- Sub-Abas de Visualização da Escala -->
+          <div class="bg-[#0e1411] border border-[#1b2520] rounded-2xl p-5 space-y-4 shadow-xl">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#18221c] pb-3">
+              <div class="flex flex-wrap items-center gap-1.5 bg-[#121915] p-1 rounded-xl border border-[#1c2721]">
+                <button id="btnEscalaVisGrade" onclick="switchEscalaVisTab('grade')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                  📅 Grade / Calendário
+                </button>
+                <button id="btnEscalaVisResumo" onclick="switchEscalaVisTab('resumo')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-400 hover:text-white transition">
+                  👥 Resumo Equipe & CLT
+                </button>
+                <button id="btnEscalaVisCoberturas" onclick="switchEscalaVisTab('coberturas')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-400 hover:text-white transition">
+                  🔄 Mapa Diário de Coberturas
+                </button>
+              </div>
+
+              <!-- Filtros da Grade (Mês + Busca) -->
+              <div id="escalaGradeFiltros" class="flex flex-wrap items-center gap-2">
+                <select id="escalaFiltroMes" onchange="renderEscalaGrade()" class="bg-[#121915] border border-[#1f2b24] rounded-xl px-3 py-1.5 text-xs text-white font-semibold focus:outline-none focus:border-cyan-500">
+                  <!-- Preenchido dinamicamente com os meses gerados -->
+                </select>
+                <input type="text" id="escalaFiltroBusca" oninput="renderEscalaGrade()" placeholder="Filtrar colaborador ou função..." class="bg-[#121915] border border-[#1f2b24] rounded-xl px-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500 w-52">
+              </div>
+            </div>
+
+            <!-- Legenda -->
+            <div class="flex flex-wrap items-center gap-3 text-[11px] bg-[#0b100d] border border-[#18221c] rounded-xl px-3.5 py-2">
+              <span class="font-bold text-gray-400 uppercase text-[10px]">Legenda:</span>
+              <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-[#18221c] text-gray-300 font-bold text-[10px]">T</span> Trabalho Normal</span>
+              <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-bold text-[10px]">FOLGA</span> Folga Fixa Semanal</span>
+              <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-bold text-[10px]">DOM</span> Domingo de Folga (CLT)</span>
+              <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold text-[10px]">COB</span> Cobrindo Folga de Colega (passe o mouse)</span>
+              <span class="inline-flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/40 font-bold text-[10px]">!</span> Conflito de Cobertura</span>
+            </div>
+
+            <!-- Visão 1: Grade / Calendário -->
+            <div id="escalaVisGrade" class="overflow-x-auto custom-scrollbar border border-[#18221c] rounded-xl">
+              <table class="w-full text-left text-xs border-collapse" id="escalaGradeTable">
+                <thead id="escalaGradeHead"></thead>
+                <tbody id="escalaGradeBody" class="divide-y divide-[#17201b]"></tbody>
+              </table>
+            </div>
+
+            <!-- Visão 2: Resumo Equipe & CLT -->
+            <div id="escalaVisResumo" class="hidden overflow-x-auto custom-scrollbar border border-[#18221c] rounded-xl">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead class="bg-[#121a15] text-gray-400 uppercase font-semibold text-[10px] tracking-wider border-b border-[#1f2b23]">
+                  <tr>
+                    <th class="py-2.5 px-3">Colaborador</th>
+                    <th class="py-2.5 px-3">Função</th>
+                    <th class="py-2.5 px-3">Folga Fixa Semanal</th>
+                    <th class="py-2.5 px-3">Coberto Por</th>
+                    <th class="py-2.5 px-3">Cobre Folga De</th>
+                    <th class="py-2.5 px-3 text-center">Folgas Fixas</th>
+                    <th class="py-2.5 px-3 text-center">Domingos Folga</th>
+                    <th class="py-2.5 px-3">Datas dos Domingos</th>
+                    <th class="py-2.5 px-3 text-center">Máx. Seguidos</th>
+                    <th class="py-2.5 px-3 text-center">Status CLT</th>
+                  </tr>
+                </thead>
+                <tbody id="escalaResumoEquipeBody" class="divide-y divide-[#17201b] text-gray-300"></tbody>
+              </table>
+            </div>
+
+            <!-- Visão 3: Mapa Diário de Coberturas -->
+            <div id="escalaVisCoberturas" class="hidden overflow-x-auto custom-scrollbar max-h-[500px] border border-[#18221c] rounded-xl">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead class="bg-[#121a15] text-gray-400 uppercase font-semibold text-[10px] tracking-wider border-b border-[#1f2b23] sticky top-0">
+                  <tr>
+                    <th class="py-2.5 px-3">Data</th>
+                    <th class="py-2.5 px-3">Dia</th>
+                    <th class="py-2.5 px-3">Colaborador em Folga</th>
+                    <th class="py-2.5 px-3">Função</th>
+                    <th class="py-2.5 px-3">Tipo de Folga</th>
+                    <th class="py-2.5 px-3">Quem Cobre a Folga</th>
+                    <th class="py-2.5 px-3 text-center">Validação</th>
+                  </tr>
+                </thead>
+                <tbody id="escalaCoberturasDiariasBody" class="divide-y divide-[#17201b] text-gray-300"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 2: ESCALAS SALVAS NO HISTÓRICO -->
+      <div id="subview-escala-salvas" class="hidden space-y-4">
+        <div class="bg-[#0e1411] border border-[#1b2520] rounded-2xl p-5 space-y-4 shadow-xl">
+          <div class="flex items-center justify-between border-b border-[#18221c] pb-3">
+            <div>
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <i data-lucide="archive" class="w-4 h-4 text-cyan-400"></i>
+                Histórico de Escalas Salvas
+              </h3>
+              <p class="text-[11px] text-gray-400 mt-0.5">Consulte, reimprima ou exporte escalas salvas anteriormente no banco de dados</p>
+            </div>
+          </div>
+          <div id="escalaSalvasList" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Renderizado dinamicamente -->
+          </div>
+        </div>
+      </div>
+    </div>
+
   </main>
 
   <!-- MODAL: ATUALIZAR RELATÓRIO DE REBANHO (IMPORTAR EXCEL / PDF) -->
@@ -1587,6 +1971,7 @@
             <label class="flex items-center gap-2"><input type="checkbox" id="mod_rebanho" class="accent-emerald-500"> Relatório Rebanho</label>
             <label class="flex items-center gap-2"><input type="checkbox" id="mod_embarque" class="accent-emerald-500"> Programação Embarque</label>
             <label class="flex items-center gap-2"><input type="checkbox" id="mod_estoque" class="accent-emerald-500"> Gestão de Estoques</label>
+            <label class="flex items-center gap-2"><input type="checkbox" id="mod_escala" class="accent-emerald-500"> Escala de Trabalho</label>
             <label class="flex items-center gap-2"><input type="checkbox" id="mod_importar" class="accent-emerald-500"> Importar Relatórios</label>
             <label class="flex items-center gap-2"><input type="checkbox" id="mod_dashboard" class="accent-emerald-500"> Dashboard & Gráficos</label>
             <label class="flex items-center gap-2"><input type="checkbox" id="mod_admin" class="accent-emerald-500"> Painel Admin</label>
