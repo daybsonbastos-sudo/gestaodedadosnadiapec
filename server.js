@@ -2196,6 +2196,20 @@ app.get('/api/export/excel', async (req, res) => {
 // 9. MÓDULO DE ESCALA DE TRABALHO 5x2 (CLT - FOLGA FIXA + DOMINGOS)
 // -------------------------------------------------------------
 const ESCALA_SYS_ID = 'sys_escala_trabalho_v1';
+const DEFAULT_ESCALA_FUNCOES = [
+  'Tratorista / Vagão',
+  'Operador de Pá Carregadeira',
+  'Vaqueiro / Ronda',
+  'Leiturista de Cocho',
+  'Auxiliar de Manejo',
+  'Fábrica de Ração',
+  'Manutenção / Mecânico',
+  'Cozinheira / Cantina',
+  'Serviços Gerais',
+  'Folguista / Coringa',
+  'Encarregado / Supervisor',
+  'Portaria / Vigia'
+];
 
 async function loadEscalaStore() {
   let store = null;
@@ -2216,11 +2230,14 @@ async function loadEscalaStore() {
 
   if (!store) {
     const db = getDb();
-    store = db.escalaTrabalho || { colaboradores: [], escalasSalvas: [] };
+    store = db.escalaTrabalho || { colaboradores: [], escalasSalvas: [], funcoes: [...DEFAULT_ESCALA_FUNCOES] };
   }
 
   if (!Array.isArray(store.colaboradores)) store.colaboradores = [];
   if (!Array.isArray(store.escalasSalvas)) store.escalasSalvas = [];
+  if (!Array.isArray(store.funcoes) || store.funcoes.length === 0) {
+    store.funcoes = [...DEFAULT_ESCALA_FUNCOES];
+  }
   return store;
 }
 
@@ -2228,6 +2245,7 @@ async function saveEscalaStore(store) {
   const payload = {
     colaboradores: Array.isArray(store.colaboradores) ? store.colaboradores : [],
     escalasSalvas: Array.isArray(store.escalasSalvas) ? store.escalasSalvas : [],
+    funcoes: Array.isArray(store.funcoes) && store.funcoes.length > 0 ? store.funcoes : [...DEFAULT_ESCALA_FUNCOES],
     updatedAt: new Date().toISOString()
   };
 
@@ -2274,16 +2292,35 @@ app.get('/api/escala/dados', async (req, res) => {
 
 app.post('/api/escala/colaboradores', async (req, res) => {
   try {
-    const { colaboradores } = req.body;
+    const { colaboradores, funcoes } = req.body;
     if (!Array.isArray(colaboradores)) {
       return res.status(400).json({ error: 'Lista de colaboradores inválida.' });
     }
     const store = await loadEscalaStore();
     store.colaboradores = colaboradores;
+    if (Array.isArray(funcoes) && funcoes.length > 0) {
+      store.funcoes = funcoes;
+    }
     const saved = await saveEscalaStore(store);
-    res.json({ success: true, colaboradores: saved.colaboradores });
+    res.json({ success: true, colaboradores: saved.colaboradores, funcoes: saved.funcoes });
   } catch (err) {
     res.status(500).json({ error: 'Erro ao salvar colaboradores: ' + err.message });
+  }
+});
+
+app.post('/api/escala/funcoes', async (req, res) => {
+  try {
+    const { funcoes } = req.body;
+    if (!Array.isArray(funcoes)) {
+      return res.status(400).json({ error: 'Lista de funções/cargos inválida.' });
+    }
+    const limpas = [...new Set(funcoes.map(f => String(f || '').trim()).filter(Boolean))];
+    const store = await loadEscalaStore();
+    store.funcoes = limpas.length > 0 ? limpas : [...DEFAULT_ESCALA_FUNCOES];
+    const saved = await saveEscalaStore(store);
+    res.json({ success: true, funcoes: saved.funcoes });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao salvar funções/cargos: ' + err.message });
   }
 });
 

@@ -1254,7 +1254,10 @@
                 <p class="text-[11px] text-gray-400">Informe o nome e a função de cada colaborador. Clique no botão <strong>+</strong> para acrescentar mais colaboradores.</p>
               </div>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="openModalFuncoesEscala()" class="px-3 py-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 font-bold rounded-xl text-xs flex items-center gap-1.5 transition">
+                <i data-lucide="briefcase" class="w-3.5 h-3.5"></i> + Funções / Cargos
+              </button>
               <button type="button" onclick="salvarColaboradoresEscala(true)" class="px-3 py-1.5 bg-[#141d18] hover:bg-[#1c2822] border border-[#24332a] text-gray-300 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition">
                 <i data-lucide="save" class="w-3.5 h-3.5 text-emerald-400"></i> Salvar Equipe
               </button>
@@ -2365,6 +2368,52 @@
             <i data-lucide="shield-check" class="w-4 h-4"></i> Aplicar e Fechar Edição
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: GERENCIAR FUNÇÕES / CARGOS DA ESCALA -->
+  <div id="modalGerenciarFuncoesEscala" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#0e1411] border border-[#22332a] rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="p-4 border-b border-[#1b2720] bg-[#111915] flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <i data-lucide="briefcase" class="w-4 h-4 text-cyan-400"></i>
+            Funções e Cargos da Equipe
+          </h3>
+          <p class="text-[11px] text-gray-400 mt-0.5">Acrescente novas funções/cargos para utilizar na escala de trabalho</p>
+        </div>
+        <button type="button" onclick="closeModalFuncoesEscala()" class="text-gray-400 hover:text-white p-1">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-4 space-y-4 overflow-y-auto custom-scrollbar flex-1">
+        <!-- Formulário para acrescentar nova função -->
+        <form onsubmit="adicionarNovaFuncaoEscala(event)" class="flex items-center gap-2">
+          <input type="text" id="inputNovaFuncaoEscala" placeholder="Digite a nova função/cargo (ex: Veterinário, Balanceiro...)" required
+            class="flex-1 bg-[#121915] border border-[#1f2b24] rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-cyan-500">
+          <button type="submit" class="px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-black font-bold rounded-xl text-xs flex items-center gap-1 shadow-md transition shrink-0">
+            <i data-lucide="plus" class="w-4 h-4"></i> Acrescentar
+          </button>
+        </form>
+
+        <!-- Lista de funções cadastradas -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Funções / Cargos Cadastrados</span>
+            <span id="escalaFuncoesCountBadge" class="text-[10px] text-cyan-400 font-semibold">0 funções</span>
+          </div>
+          <div id="escalaFuncoesLista" class="flex flex-wrap gap-2">
+            <!-- Renderizado dinamicamente -->
+          </div>
+        </div>
+      </div>
+
+      <div class="p-3.5 border-t border-[#1b2720] bg-[#111915] flex justify-end">
+        <button type="button" onclick="closeModalFuncoesEscala()" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold rounded-xl text-xs transition">
+          Concluir
+        </button>
       </div>
     </div>
   </div>

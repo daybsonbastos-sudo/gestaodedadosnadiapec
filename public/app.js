@@ -3442,6 +3442,21 @@ let escalaSalvas = [];
 let escalaAtualGerada = null;
 let escalaVisTabAtual = 'grade';
 let escalaDomingosPorMesPadrao = 2;
+let escalaFuncaoAlvoColId = null;
+let escalaFuncoes = [
+  'Tratorista / Vagão',
+  'Operador de Pá Carregadeira',
+  'Vaqueiro / Ronda',
+  'Leiturista de Cocho',
+  'Auxiliar de Manejo',
+  'Fábrica de Ração',
+  'Manutenção / Mecânico',
+  'Cozinheira / Cantina',
+  'Serviços Gerais',
+  'Folguista / Coringa',
+  'Encarregado / Supervisor',
+  'Portaria / Vigia'
+];
 
 function selecionarDomingosEscala(qtd) {
   escalaDomingosPorMesPadrao = qtd === 1 ? 1 : 2;
@@ -3576,6 +3591,16 @@ async function loadEscalaData() {
       const data = await res.json();
       escalaColaboradores = Array.isArray(data.colaboradores) ? data.colaboradores : [];
       escalaSalvas = Array.isArray(data.escalasSalvas) ? data.escalasSalvas : [];
+      if (Array.isArray(data.funcoes) && data.funcoes.length > 0) {
+        escalaFuncoes = [...new Set(data.funcoes.map(f => String(f || '').trim()).filter(Boolean))];
+      }
+      // Garantir que funções já usadas nos colaboradores estejam sempre na lista
+      escalaColaboradores.forEach(c => {
+        const f = String(c.funcao || '').trim();
+        if (f && !escalaFuncoes.some(x => x.toLowerCase() === f.toLowerCase())) {
+          escalaFuncoes.push(f);
+        }
+      });
     }
   } catch (err) {
     console.error('Erro ao carregar módulo de escala:', err);
@@ -3668,6 +3693,111 @@ function atualizarColaboradorEscala(id, campo, valor) {
   }
 }
 
+function onFuncaoColabChange(colId, valor) {
+  if (valor === '__NOVA_FUNCAO__') {
+    openModalFuncoesEscala(colId);
+    return;
+  }
+  atualizarColaboradorEscala(colId, 'funcao', valor);
+}
+
+function openModalFuncoesEscala(colIdOpcional = null) {
+  escalaFuncaoAlvoColId = colIdOpcional;
+  const modal = document.getElementById('modalGerenciarFuncoesEscala');
+  if (!modal) return;
+  const input = document.getElementById('inputNovaFuncaoEscala');
+  if (input) input.value = '';
+  renderModalFuncoesEscala();
+  modal.classList.remove('hidden');
+  if (input) setTimeout(() => input.focus(), 50);
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function closeModalFuncoesEscala() {
+  escalaFuncaoAlvoColId = null;
+  const modal = document.getElementById('modalGerenciarFuncoesEscala');
+  if (modal) modal.classList.add('hidden');
+  renderEscalaColaboradores();
+}
+
+function renderModalFuncoesEscala() {
+  const listaEl = document.getElementById('escalaFuncoesLista');
+  const countEl = document.getElementById('escalaFuncoesCountBadge');
+  if (!listaEl) return;
+
+  const ordenadas = [...escalaFuncoes].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  if (countEl) countEl.textContent = `${ordenadas.length} função(ões)`;
+
+  if (ordenadas.length === 0) {
+    listaEl.innerHTML = `<span class="text-xs text-gray-500">Nenhuma função cadastrada.</span>`;
+    return;
+  }
+
+  listaEl.innerHTML = ordenadas.map(f => `
+    <span class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#131d17] border border-[#223228] text-xs text-gray-200 font-medium">
+      <span>${escapeHtmlAttr(f)}</span>
+      <button type="button" onclick="removerFuncaoEscala('${escapeHtmlAttr(f).replace(/'/g, "\\'")}')" title="Remover função" class="text-gray-500 hover:text-red-400 transition">
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </span>
+  `).join('');
+
+  if (window.lucide) window.lucide.createIcons();
+}
+
+async function salvarFuncoesEscalaNoServidor() {
+  try {
+    await fetch('/api/escala/funcoes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ funcoes: escalaFuncoes })
+    });
+  } catch (err) {
+    console.warn('Erro ao salvar funções no servidor:', err);
+  }
+}
+
+async function adicionarNovaFuncaoEscala(e) {
+  if (e) e.preventDefault();
+  const input = document.getElementById('inputNovaFuncaoEscala');
+  const nova = (input?.value || '').trim();
+  if (!nova) return;
+
+  const jaExiste = escalaFuncoes.find(f => f.toLowerCase() === nova.toLowerCase());
+  const nomeFinal = jaExiste || nova;
+
+  if (!jaExiste) {
+    escalaFuncoes.push(nova);
+    await salvarFuncoesEscalaNoServidor();
+  }
+
+  // Se o modal foi aberto a partir da linha de um colaborador, já seleciona a nova função para ele e fecha
+  if (escalaFuncaoAlvoColId) {
+    atualizarColaboradorEscala(escalaFuncaoAlvoColId, 'funcao', nomeFinal);
+    closeModalFuncoesEscala();
+    return;
+  }
+
+  if (input) {
+    input.value = '';
+    input.focus();
+  }
+  renderModalFuncoesEscala();
+  renderEscalaColaboradores();
+}
+
+async function removerFuncaoEscala(nomeFuncao) {
+  const emUso = escalaColaboradores.filter(c => String(c.funcao || '').toLowerCase() === String(nomeFuncao || '').toLowerCase()).length;
+  const avisoUso = emUso > 0 ? `\n\nAtenção: ${emUso} colaborador(es) usam esta função atualmente.` : '';
+  const ok = confirm(`Deseja remover a função/cargo "${nomeFuncao}" da lista?${avisoUso}`);
+  if (!ok) return;
+
+  escalaFuncoes = escalaFuncoes.filter(f => f.toLowerCase() !== String(nomeFuncao || '').toLowerCase());
+  await salvarFuncoesEscalaNoServidor();
+  renderModalFuncoesEscala();
+  renderEscalaColaboradores();
+}
+
 function renderEscalaColaboradores() {
   const tbody = document.getElementById('escalaColaboradoresBody');
   if (!tbody) return;
@@ -3676,7 +3806,19 @@ function renderEscalaColaboradores() {
   const lbl = document.getElementById('escalaTotalColabsLabel');
   if (lbl) lbl.textContent = `${validos} colaborador(es) preenchido(s) de ${escalaColaboradores.length} linha(s)`;
 
-  tbody.innerHTML = escalaColaboradores.map((c, idx) => `
+  const funcoesOrdenadas = [...escalaFuncoes].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+  tbody.innerHTML = escalaColaboradores.map((c, idx) => {
+    const fAtual = String(c.funcao || '').trim();
+    const listaParaCol = (fAtual && !funcoesOrdenadas.some(x => x.toLowerCase() === fAtual.toLowerCase()))
+      ? [fAtual, ...funcoesOrdenadas]
+      : funcoesOrdenadas;
+
+    const opcoesFuncoes = listaParaCol.map(f =>
+      `<option value="${escapeHtmlAttr(f)}" ${f.toLowerCase() === fAtual.toLowerCase() ? 'selected' : ''}>${escapeHtmlAttr(f)}</option>`
+    ).join('');
+
+    return `
     <tr class="hover:bg-[#111915] transition-colors">
       <td class="py-2 px-3 text-center text-gray-500 font-bold">${idx + 1}</td>
       <td class="py-2 px-3">
@@ -3686,10 +3828,12 @@ function renderEscalaColaboradores() {
           class="w-full bg-[#121915] border border-[#1f2b24] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500">
       </td>
       <td class="py-2 px-3">
-        <input type="text" id="escala_funcao_${c.id}" list="listaFuncoesConfinamento" value="${escapeHtmlAttr(c.funcao)}"
-          oninput="atualizarColaboradorEscala('${c.id}', 'funcao', this.value)"
-          placeholder="Ex: Tratorista, Vaqueiro, Cozinheira..."
-          class="w-full bg-[#121915] border border-[#1f2b24] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-cyan-500">
+        <select id="escala_funcao_${c.id}" onchange="onFuncaoColabChange('${c.id}', this.value)"
+          class="w-full bg-[#121915] border border-[#1f2b24] rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer">
+          <option value="">-- Selecione a função --</option>
+          ${opcoesFuncoes}
+          <option value="__NOVA_FUNCAO__" class="text-cyan-400 font-bold">➕ Acrescentar nova função/cargo...</option>
+        </select>
       </td>
       <td class="py-2 px-3">
         <select onchange="atualizarColaboradorEscala('${c.id}', 'folgaFixaPreferencial', this.value)"
@@ -3718,7 +3862,8 @@ function renderEscalaColaboradores() {
         </button>
       </td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 
   if (window.lucide) window.lucide.createIcons();
 }
@@ -3871,7 +4016,7 @@ async function salvarColaboradoresEscala(mostrarAlerta = true) {
     const res = await fetch('/api/escala/colaboradores', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ colaboradores: validos })
+      body: JSON.stringify({ colaboradores: validos, funcoes: escalaFuncoes })
     });
     if (!res.ok) throw new Error('Falha ao salvar equipe');
     if (mostrarAlerta) alert(`Equipe salva com sucesso (${validos.length} colaboradores)!`);
