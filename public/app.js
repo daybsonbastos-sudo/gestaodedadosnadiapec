@@ -4930,3 +4930,556 @@ async function exportarEscalaExcel() {
     alert('Erro de conexão ao exportar Excel.');
   }
 }
+
+// =============================================================
+// EDIÇÃO DE SEMANA (URGÊNCIAS) COM TRAVA LEGAL ESTRITA DA CLT
+// =============================================================
+let escalaEdicaoDraft = null;
+let escalaEdicaoSemanas = [];
+let escalaEdicaoCelulasAlteradas = new Set(); // chave: "dataISO|colId"
+
+function agruparDiasEmSemanasEscala(dias) {
+  if (!Array.isArray(dias) || dias.length === 0) return [];
+  const semanas = [];
+  let atual = [];
+
+  dias.forEach((d, idx) => {
+    // Inicia nova semana na segunda-feira (diaSemana === 1) se já houver dias acumulados
+    if (idx > 0 && d.diaSemana === 1 && atual.length > 0) {
+      semanas.push(atual);
+      atual = [];
+    }
+    atual.push({ ...d, idxGlobal: idx });
+  });
+  if (atual.length > 0) semanas.push(atual);
+
+  return semanas.map((lista, i) => ({
+    numero: i + 1,
+    dataInicio: lista[0].data,
+    dataFim: lista[lista.length - 1].data,
+    dias: lista
+  }));
+}
+
+function clonarEscalaProfundo(esc) {
+  return JSON.parse(JSON.stringify(esc));
+}
+
+function recalcularEscalaCompleta(esc) {
+  if (!esc || !Array.isArray(esc.dias) || !Array.isArray(esc.resumoColaboradores)) return esc;
+
+  const colById = {};
+  const idsValidos = new Set();
+  const cobreLista = {};
+  esc.resumoColaboradores.forEach(c => {
+    colById[c.id] = c;
+    idsValidos.add(c.id);
+    cobreLista[c.id] = [];
+  });
+  esc.resumoColaboradores.forEach(c => {
+    if (c.cobertoPorId && idsValidos.has(c.cobertoPorId) && c.cobertoPorId !== c.id) {
+      cobreLista[c.cobertoPorId].push(c.id);
+    }
+  });
+
+  const statsCol = {};
+  esc.resumoColaboradores.forEach(c => {
+    statsCol[c.id] = {
+      consecutivosAtual: 0,
+      inicioStreak: null,
+      maxDiasConsecutivos: 0,
+      streaksViolados: [],
+      totalFolgasFixas: 0,
+      totalDomingosFolga: 0,
+      datasDomingos: [],
+      domingosPorMes: {}
+    };
+  });
+
+  const domingosPorMes = {};
+  let totalConflitosCobertura = 0;
+  let totalDomingosDistribuido = 0;
+  const conflitosDetalhes = [];
+
+  esc.dias.forEach(d => {
+    if (d.diaSemana === 0) {
+      if (!domingosPorMes[d.mesAno]) domingosPorMes[d.mesAno] = [];
+      domingosPorMes[d.mesAno].push(d.data);
+    }
+
+    const emFolgaIds = new Set();
+    esc.resumoColaboradores.forEach(c => {
+      const st = statsCol[c.id];
+      const cellOrig = d.statusPorColaborador && d.statusPorColaborador[c.id];
+      const ehFolga = cellOrig && (cellOrig.tipo === 'FOLGA_DOMINGO' || cellOrig.tipo === 'FOLGA_FIXA');
+
+      if (ehFolga) {
+        const tipoFolga = d.diaSemana === 0 ? 'FOLGA_DOMINGO' : 'FOLGA_FIXA';
+        d.statusPorColaborador[c.id] = { tipo: tipoFolga, cobrindoNomes: [], conflito: null };
+        emFolgaIds.add(c.id);
+        st.consecutivosAtual = 0;
+        st.inicioStreak = null;
+        if (tipoFolga === 'FOLGA_DOMINGO') {
+          st.totalDomingosFolga++;
+          st.datasDomingos.push(formatBRDate(d.data));
+          st.domingosPorMes[d.mesAno] = (st.domingosPorMes[d.mesAno] || 0) + 1;
+          totalDomingosDistribuido++;
+        } else {
+          st.totalFolgasFixas++;
+        }
+      } else {
+        d.statusPorColaborador[c.id] = { tipo: 'TRABALHO', cobrindoNomes: [], conflito: null };
+        if (st.consecutivosAtual === 0) st.inicioStreak = d.data;
+        st.consecutivosAtual++;
+        if (st.consecutivosAtual > st.maxDiasConsecutivos) {
+          st.maxDiasConsecutivos = st.consecutivosAtual;
+        }
+        if (st.consecutivosAtual === 7) {
+          st.streaksViolados.push({ inicio: st.inicioStreak, fim: d.data, dias: st.consecutivosAtual });
+        } else if (st.consecutivosAtual > 7 && st.streaksViolados.length > 0) {
+          const lastV = st.streaksViolados[st.streaksViolados.length - 1];
+          lastV.fim = d.data;
+          lastV.dias = st.consecutivosAtual;
+        }
+      }
+    });
+
+    // Recalcular coberturas do dia
+    const folgasDia = [];
+    esc.resumoColaboradores.forEach(c => {
+      if (!emFolgaIds.has(c.id)) return;
+      const cell = d.statusPorColaborador[c.id];
+      const subId = c.cobertoPorId && idsValidos.has(c.cobertoPorId) && c.cobertoPorId !== c.id ? c.cobertoPorId : null;
+      const sub = subId ? colById[subId] : null;
+
+      let conflitoMsg = null;
+      if (sub) {
+        const subCell = d.statusPorColaborador[sub.id];
+        if (emFolgaIds.has(sub.id)) {
+          conflitoMsg = `${sub.nome} (substituto de ${c.nome}) também está de folga em ${formatBRDate(d.data)}`;
+          cell.conflito = conflitoMsg;
+          subCell.conflito = `Folga coincide com ${c.nome}`;
+          totalConflitosCobertura++;
+          conflitosDetalhes.push(conflitoMsg);
+        } else if (subCell.cobrindoNomes.length > 0) {
+          conflitoMsg = `${sub.nome} já cobre ${subCell.cobrindoNomes.join(', ')} em ${formatBRDate(d.data)}`;
+          cell.conflito = conflitoMsg;
+          subCell.cobrindoNomes.push(c.nome);
+          subCell.conflito = `Sobrecarga: cobrindo ${subCell.cobrindoNomes.join(' e ')}`;
+          totalConflitosCobertura++;
+          conflitosDetalhes.push(conflitoMsg);
+        } else {
+          subCell.tipo = 'COBERTURA';
+          subCell.cobrindoNomes.push(c.nome);
+        }
+      }
+
+      folgasDia.push({
+        colId: c.id,
+        nome: c.nome,
+        funcao: c.funcao || '-',
+        tipo: cell.tipo,
+        cobertoPorId: sub ? sub.id : null,
+        cobertoPorNome: sub ? sub.nome : null,
+        conflito: conflitoMsg
+      });
+    });
+
+    d.folgas = folgasDia;
+  });
+
+  // Validar regras legais obrigatórias da CLT
+  const errosCLT = [];
+  const avisosOperacionais = [];
+  const domPadrao = esc.domingosPorMesConfig === 1 ? 1 : 2;
+  const mesesOrdenados = Object.keys(domingosPorMes).sort();
+  const mesesCompletos = mesesOrdenados.filter(ym => (domingosPorMes[ym] || []).length >= 3);
+  const semanas = agruparDiasEmSemanasEscala(esc.dias);
+
+  let maxDiasConsecutivosGlobal = 0;
+  let todosCumpremDomingo = true;
+
+  esc.resumoColaboradores.forEach(c => {
+    const st = statsCol[c.id];
+    const metaDom = c.metaDomingosMes || (c.regraDomingo === '1' ? 1 : (c.regraDomingo === '2' || c.regraDomingo === 'quinzenal' ? 2 : domPadrao));
+
+    if (st.maxDiasConsecutivos > maxDiasConsecutivosGlobal) {
+      maxDiasConsecutivosGlobal = st.maxDiasConsecutivos;
+    }
+
+    // 1) Art. 67 CLT / OJ 410 TST: máximo 6 dias consecutivos trabalhados
+    st.streaksViolados.forEach(v => {
+      errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: ficou com <strong>${v.dias} dias consecutivos trabalhados</strong> (${formatBRDate(v.inicio)} a ${formatBRDate(v.fim)}). A CLT (Art. 67 / OJ 410 TST) permite no máximo <strong>6 dias seguidos</strong> sem folga.`);
+    });
+
+    // 2) CF Art. 7º XV / Art. 67 CLT: mínimo 1 folga (DSR) em toda semana completa de 7 dias
+    semanas.forEach(sem => {
+      if (sem.dias.length < 7) return;
+      const folgasNaSemana = sem.dias.filter(d => {
+        const cell = d.statusPorColaborador && d.statusPorColaborador[c.id];
+        return cell && (cell.tipo === 'FOLGA_FIXA' || cell.tipo === 'FOLGA_DOMINGO');
+      }).length;
+      if (folgasNaSemana === 0) {
+        errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: ficou sem nenhuma folga (DSR) na <strong>Semana ${sem.numero}</strong> (${formatBRDate(sem.dataInicio)} a ${formatBRDate(sem.dataFim)}). A CLT exige no mínimo 1 descanso semanal remunerado por semana.`);
+      }
+    });
+
+    // 3) Lei 10.101/2000 Art. 6º / Regra da Escala 5x2: domingos de folga obrigatórios por mês
+    let cumpreDomingo = true;
+    mesesCompletos.forEach(ym => {
+      const [ano, mes] = ym.split('-');
+      const nomeMes = (MESES_PT[parseInt(mes, 10) - 1] || mes) + '/' + ano;
+      const qtd = st.domingosPorMes[ym] || 0;
+      const domsDisp = (domingosPorMes[ym] || []).length;
+
+      if (qtd < 1) {
+        cumpreDomingo = false;
+        todosCumpremDomingo = false;
+        errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: ficou com <strong>0 domingos de folga</strong> em <strong>${nomeMes}</strong>. A legislação trabalhista (Lei 10.101/2000 / CLT) exige no mínimo 1 domingo de folga no mês.`);
+      } else if (metaDom >= 2 && domsDisp >= 4 && qtd < 2) {
+        cumpreDomingo = false;
+        todosCumpremDomingo = false;
+        errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: ficou com apenas <strong>${qtd} domingo de folga</strong> em <strong>${nomeMes}</strong> (a regra desta escala 5x2 exige <strong>2 domingos/mês</strong>). Conceda outro domingo de folga em outra semana de ${nomeMes}.`);
+      }
+    });
+
+    c.totalFolgasFixas = st.totalFolgasFixas;
+    c.totalDomingosFolga = st.totalDomingosFolga;
+    c.datasDomingos = st.datasDomingos;
+    c.maxDiasConsecutivos = st.maxDiasConsecutivos;
+    c.cumpreDomingoMinimo = cumpreDomingo;
+  });
+
+  if (conflitosDetalhes.length > 0) {
+    conflitosDetalhes.slice(0, 5).forEach(msg => avisosOperacionais.push(msg));
+    if (conflitosDetalhes.length > 5) {
+      avisosOperacionais.push(`... e mais ${conflitosDetalhes.length - 5} conflito(s) de cobertura.`);
+    }
+  }
+
+  const alertasAuditoria = [];
+  if (totalConflitosCobertura > 0) {
+    alertasAuditoria.push(`⚠️ <strong>Atenção Cobertura (Escala 5x2):</strong> Foram detectados <strong>${totalConflitosCobertura} conflito(s) de cobertura</strong> (marcados em vermelho). Verifique a aba "Mapa Diário de Coberturas".`);
+  }
+  if (errosCLT.length > 0) {
+    errosCLT.forEach(e => alertasAuditoria.push(`❌ ${e}`));
+  }
+
+  esc.auditoria = {
+    maxDiasConsecutivos: maxDiasConsecutivosGlobal,
+    conformeOJ410: maxDiasConsecutivosGlobal <= 6,
+    todosCumpremDomingo,
+    totalDomingosDistribuido,
+    totalConflitosCobertura,
+    conformeTotal: errosCLT.length === 0 && totalConflitosCobertura === 0,
+    alertas: alertasAuditoria
+  };
+
+  return {
+    errosCLT,
+    avisosOperacionais,
+    podeFechar: errosCLT.length === 0
+  };
+}
+
+function openModalEditarSemanaEscala() {
+  if (!escalaAtualGerada || !Array.isArray(escalaAtualGerada.dias) || escalaAtualGerada.dias.length === 0) {
+    alert('Gere ou carregue uma escala primeiro antes de editar uma semana.');
+    return;
+  }
+
+  escalaEdicaoDraft = clonarEscalaProfundo(escalaAtualGerada);
+  escalaEdicaoCelulasAlteradas = new Set();
+  escalaEdicaoSemanas = agruparDiasEmSemanasEscala(escalaEdicaoDraft.dias);
+
+  const sel = document.getElementById('escalaEditSemanaSelect');
+  if (sel) {
+    sel.innerHTML = escalaEdicaoSemanas.map((sem, idx) => `
+      <option value="${idx}">Semana ${sem.numero}: ${formatBRDate(sem.dataInicio)} (${DIAS_SEMANA_CURTO[sem.dias[0].diaSemana]}) até ${formatBRDate(sem.dataFim)} (${DIAS_SEMANA_CURTO[sem.dias[sem.dias.length - 1].diaSemana]}) — ${sem.dias.length} dia(s)</option>
+    `).join('');
+  }
+
+  const buscaInput = document.getElementById('escalaEditBuscaColab');
+  if (buscaInput) buscaInput.value = '';
+
+  const modal = document.getElementById('modalEditarSemanaEscala');
+  if (modal) modal.classList.remove('hidden');
+
+  renderTabelaEdicaoSemana();
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function resetarRascunhoEdicaoSemana() {
+  if (escalaEdicaoCelulasAlteradas.size === 0) return;
+  const ok = confirm('Deseja desfazer todas as alterações feitas neste editor e voltar ao estado original da escala?');
+  if (!ok) return;
+
+  escalaEdicaoDraft = clonarEscalaProfundo(escalaAtualGerada);
+  escalaEdicaoCelulasAlteradas = new Set();
+  escalaEdicaoSemanas = agruparDiasEmSemanasEscala(escalaEdicaoDraft.dias);
+  renderTabelaEdicaoSemana();
+}
+
+function cancelarEdicaoSemanaEscala() {
+  if (escalaEdicaoCelulasAlteradas.size > 0) {
+    const ok = confirm(`Você possui ${escalaEdicaoCelulasAlteradas.size} alteração(ões) não aplicada(s). Deseja descartar e cancelar a edição?`);
+    if (!ok) return;
+  }
+  escalaEdicaoDraft = null;
+  escalaEdicaoCelulasAlteradas = new Set();
+  const modal = document.getElementById('modalEditarSemanaEscala');
+  if (modal) modal.classList.add('hidden');
+}
+
+function alternarDiaEdicaoSemana(dataISO, colId) {
+  if (!escalaEdicaoDraft) return;
+  const diaObj = escalaEdicaoDraft.dias.find(d => d.data === dataISO);
+  if (!diaObj) return;
+
+  const cell = diaObj.statusPorColaborador[colId];
+  const eraFolga = cell && (cell.tipo === 'FOLGA_FIXA' || cell.tipo === 'FOLGA_DOMINGO');
+
+  if (eraFolga) {
+    diaObj.statusPorColaborador[colId] = { tipo: 'TRABALHO', cobrindoNomes: [], conflito: null };
+  } else {
+    const novoTipo = diaObj.diaSemana === 0 ? 'FOLGA_DOMINGO' : 'FOLGA_FIXA';
+    diaObj.statusPorColaborador[colId] = { tipo: novoTipo, cobrindoNomes: [], conflito: null };
+  }
+
+  // Verificar se está igual ou diferente da escala original
+  const diaOrig = escalaAtualGerada.dias.find(d => d.data === dataISO);
+  const cellOrig = diaOrig && diaOrig.statusPorColaborador && diaOrig.statusPorColaborador[colId];
+  const origEraFolga = cellOrig && (cellOrig.tipo === 'FOLGA_FIXA' || cellOrig.tipo === 'FOLGA_DOMINGO');
+  const agoraEhFolga = !eraFolga;
+
+  const chave = `${dataISO}|${colId}`;
+  if (origEraFolga !== agoraEhFolga) {
+    escalaEdicaoCelulasAlteradas.add(chave);
+  } else {
+    escalaEdicaoCelulasAlteradas.delete(chave);
+  }
+
+  // Atualizar estrutura de semanas do draft e re-renderizar com validação CLT em tempo real
+  escalaEdicaoSemanas = agruparDiasEmSemanasEscala(escalaEdicaoDraft.dias);
+  renderTabelaEdicaoSemana();
+}
+
+function renderTabelaEdicaoSemana() {
+  if (!escalaEdicaoDraft) return;
+
+  // 1. Rodar análise trabalhista completa (CLT) sobre o rascunho
+  const validacao = recalcularEscalaCompleta(escalaEdicaoDraft);
+  escalaEdicaoSemanas = agruparDiasEmSemanasEscala(escalaEdicaoDraft.dias);
+
+  const selIdx = parseInt(document.getElementById('escalaEditSemanaSelect')?.value || '0', 10);
+  const semana = escalaEdicaoSemanas[selIdx] || escalaEdicaoSemanas[0];
+  if (!semana) return;
+
+  const busca = (document.getElementById('escalaEditBuscaColab')?.value || '').trim().toLowerCase();
+  const cols = escalaEdicaoDraft.resumoColaboradores.filter(c => {
+    if (!busca) return true;
+    return c.nome.toLowerCase().includes(busca) || (c.funcao || '').toLowerCase().includes(busca);
+  });
+
+  // Atualizar badge de alterações
+  const badgeAlt = document.getElementById('escalaEditAlteracoesBadge');
+  if (badgeAlt) {
+    const nAlt = escalaEdicaoCelulasAlteradas.size;
+    badgeAlt.textContent = nAlt === 1 ? '1 alteração' : `${nAlt} alterações`;
+    badgeAlt.className = nAlt > 0
+      ? 'px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-amber-500/20 border border-amber-500/40 text-amber-300'
+      : 'px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#141d18] border border-[#223128] text-gray-300';
+  }
+
+  // Renderizar cabeçalho da semana
+  const thead = document.getElementById('escalaEditSemanaHead');
+  const tbody = document.getElementById('escalaEditSemanaBody');
+
+  if (thead) {
+    thead.innerHTML = `
+      <tr class="bg-[#111915] text-gray-400 text-[10px] uppercase border-b border-[#1f2b23]">
+        <th class="py-2.5 px-3 min-w-[190px] border-r border-[#1f2b23]">Colaborador / Função</th>
+        ${semana.dias.map(d => {
+          const [, mm, dd] = d.data.split('-');
+          const isDom = d.diaSemana === 0;
+          return `
+            <th class="py-2.5 px-2 text-center min-w-[78px] border-r border-[#18221c] ${isDom ? 'bg-sky-950/50 text-sky-300' : ''}">
+              <div class="font-black text-xs ${isDom ? 'text-sky-300' : 'text-white'}">${dd}/${mm}</div>
+              <div class="text-[10px] ${isDom ? 'text-sky-400 font-bold' : 'text-gray-400'}">${DIAS_SEMANA_CURTO[d.diaSemana]}</div>
+            </th>
+          `;
+        }).join('')}
+        <th class="py-2.5 px-2 text-center min-w-[85px]">Folgas Sem.</th>
+      </tr>
+    `;
+  }
+
+  if (tbody) {
+    if (cols.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="${semana.dias.length + 2}" class="py-6 text-center text-gray-500 text-xs">Nenhum colaborador encontrado.</td></tr>`;
+    } else {
+      tbody.innerHTML = cols.map(col => {
+        let folgasNaSem = 0;
+        const tds = semana.dias.map(d => {
+          const cell = d.statusPorColaborador && d.statusPorColaborador[col.id];
+          const isFolga = cell && (cell.tipo === 'FOLGA_DOMINGO' || cell.tipo === 'FOLGA_FIXA');
+          if (isFolga) folgasNaSem++;
+
+          const isDom = d.diaSemana === 0;
+          const editado = escalaEdicaoCelulasAlteradas.has(`${d.data}|${col.id}`);
+          const temConflito = Boolean(cell && cell.conflito);
+
+          let btnClass = 'bg-[#151f1a] hover:bg-[#1e2c24] text-gray-200 border border-[#24342b]';
+          let letra = 'T';
+
+          if (temConflito) {
+            btnClass = 'bg-red-500/25 hover:bg-red-500/35 text-red-200 border border-red-500/70';
+            letra = isFolga ? 'F' : 'T';
+          } else if (isFolga && isDom) {
+            btnClass = 'bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 border border-sky-500/60';
+            letra = 'F';
+          } else if (isFolga) {
+            btnClass = 'bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-500/60';
+            letra = 'F';
+          }
+
+          const ringEditado = editado ? 'ring-2 ring-amber-400/80' : '';
+          const pontoEditado = editado ? '<span class="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400"></span>' : '';
+          const titleTxt = temConflito
+            ? `Atenção: ${cell.conflito} (Clique para alternar T/F)`
+            : `${col.nome} — ${isFolga ? 'Folga (F)' : 'Trabalho (T)'} em ${formatBRDate(d.data)}. Clique para alternar.`;
+
+          return `
+            <td class="py-2 px-1.5 text-center border-r border-[#17201b] ${isDom ? 'bg-sky-950/15' : ''}">
+              <button type="button" onclick="alternarDiaEdicaoSemana('${d.data}', '${col.id}')" title="${escapeHtmlAttr(titleTxt)}"
+                class="relative w-12 h-8 rounded-lg font-black text-xs transition ${btnClass} ${ringEditado}">
+                ${letra}
+                ${pontoEditado}
+              </button>
+            </td>
+          `;
+        }).join('');
+
+        const semOk = semana.dias.length < 7 || folgasNaSem >= 1;
+
+        return `
+          <tr class="hover:bg-[#111915] transition-colors">
+            <td class="py-2 px-3 border-r border-[#1f2b23]">
+              <div class="font-bold text-white text-xs">${escapeHtmlAttr(col.nome)}</div>
+              <div class="text-[10px] text-cyan-400">${escapeHtmlAttr(col.funcao)} • Máx: <span class="${col.maxDiasConsecutivos <= 6 ? 'text-emerald-400' : 'text-red-400 font-bold'}">${col.maxDiasConsecutivos}d</span></div>
+            </td>
+            ${tds}
+            <td class="py-2 px-2 text-center font-bold text-xs ${semOk ? 'text-emerald-400' : 'text-red-400'}">
+              ${folgasNaSem} ${folgasNaSem === 1 ? 'folga' : 'folgas'}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+  }
+
+  // Renderizar Painel de Análise Legal CLT & Travar/Liberar botão de fechamento
+  const box = document.getElementById('escalaEditValidacaoBox');
+  const btnConfirmar = document.getElementById('btnConfirmarEdicaoSemana');
+
+  if (box) {
+    if (validacao.podeFechar) {
+      let html = `
+        <div class="flex items-start gap-2.5 text-emerald-300">
+          <i data-lucide="shield-check" class="w-5 h-5 text-emerald-400 shrink-0 mt-0.5"></i>
+          <div>
+            <div class="text-xs font-black uppercase tracking-wide text-emerald-400">✓ Escala dentro dos padrões legais da CLT atual</div>
+            <div class="text-[11px] text-gray-300 mt-0.5">Todos os colaboradores respeitam o limite máximo de 6 dias consecutivos, o DSR semanal obrigatório e os domingos de folga no mês. Edição liberada para fechamento.</div>
+          </div>
+        </div>
+      `;
+      if (validacao.avisosOperacionais.length > 0) {
+        html += `
+          <div class="mt-2 pt-2 border-t border-amber-500/30 text-[11px] text-amber-300 space-y-1">
+            <div class="font-bold text-amber-400">⚠️ Aviso Operacional de Cobertura (não impede o fechamento legal CLT):</div>
+            ${validacao.avisosOperacionais.map(a => `<div>• ${escapeHtmlAttr(a)}</div>`).join('')}
+          </div>
+        `;
+      }
+      box.className = 'rounded-xl p-4 border border-emerald-500/40 bg-emerald-950/25 space-y-2';
+      box.innerHTML = html;
+    } else {
+      let html = `
+        <div class="flex items-start gap-2.5 text-red-300">
+          <i data-lucide="shield-alert" class="w-5 h-5 text-red-400 shrink-0 mt-0.5"></i>
+          <div class="space-y-1.5 flex-1">
+            <div class="text-xs font-black uppercase tracking-wide text-red-400">⛔ FECHAMENTO BLOQUEADO — FORA DOS PADRÕES DA CLT (${validacao.errosCLT.length} irregularidade${validacao.errosCLT.length > 1 ? 's' : ''})</div>
+            <div class="text-[11px] text-red-200">Corrija os pontos abaixo (nesta ou em outra semana do mês) para liberar o fechamento da edição:</div>
+            <ul class="list-disc pl-4 space-y-1 text-[11px] text-red-200">
+              ${validacao.errosCLT.map(err => `<li>${err}</li>`).join('')}
+            </ul>
+          </div>
+        </div>
+      `;
+      if (validacao.avisosOperacionais.length > 0) {
+        html += `
+          <div class="mt-2 pt-2 border-t border-amber-500/30 text-[11px] text-amber-300 space-y-1">
+            <div class="font-bold text-amber-400">⚠️ Avisos de Cobertura:</div>
+            ${validacao.avisosOperacionais.map(a => `<div>• ${escapeHtmlAttr(a)}</div>`).join('')}
+          </div>
+        `;
+      }
+      box.className = 'rounded-xl p-4 border border-red-500/60 bg-red-950/35 space-y-2';
+      box.innerHTML = html;
+    }
+  }
+
+  if (btnConfirmar) {
+    if (validacao.podeFechar) {
+      btnConfirmar.disabled = false;
+      btnConfirmar.className = 'px-5 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md transition cursor-pointer';
+      btnConfirmar.innerHTML = `<i data-lucide="shield-check" class="w-4 h-4"></i> Aplicar e Fechar Edição`;
+    } else {
+      btnConfirmar.disabled = true;
+      btnConfirmar.className = 'px-5 py-2 bg-red-950/70 border border-red-500/50 text-red-300/80 font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-not-allowed opacity-80';
+      btnConfirmar.innerHTML = `<i data-lucide="lock" class="w-4 h-4"></i> Bloqueado pela CLT`;
+    }
+  }
+
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function confirmarEdicaoSemanaEscala() {
+  if (!escalaEdicaoDraft) return;
+
+  // Trava rigorosa no fechamento: revalida 100% das normas CLT
+  const validacao = recalcularEscalaCompleta(escalaEdicaoDraft);
+  if (!validacao.podeFechar) {
+    alert(
+      'FECHAMENTO BLOQUEADO PELA LEGISLAÇÃO CLT!\n\n' +
+      `Existem ${validacao.errosCLT.length} irregularidade(s) trabalhista(s) na escala editada.\n` +
+      'Ajuste as folgas até que todas as regras da CLT estejam em conformidade (painel verde) antes de fechar.'
+    );
+    renderTabelaEdicaoSemana();
+    return;
+  }
+
+  const nAlt = escalaEdicaoCelulasAlteradas.size;
+  if (nAlt > 0) {
+    const ok = confirm(
+      `CONFIRMAR EDIÇÃO DE URGÊNCIA NA ESCALA?\n\n` +
+      `• Alterações aplicadas: ${nAlt} célula(s)\n` +
+      `• Auditoria CLT: 100% CONFORME (Máx. ${escalaEdicaoDraft.auditoria.maxDiasConsecutivos} dias consecutivos)\n\n` +
+      `Deseja aplicar estas alterações e fechar o editor?`
+    );
+    if (!ok) return;
+
+    escalaEdicaoDraft.editadaEm = new Date().toISOString();
+    escalaAtualGerada = clonarEscalaProfundo(escalaEdicaoDraft);
+    renderEscalaResultado();
+  }
+
+  escalaEdicaoDraft = null;
+  escalaEdicaoCelulasAlteradas = new Set();
+  const modal = document.getElementById('modalEditarSemanaEscala');
+  if (modal) modal.classList.add('hidden');
+
+  if (nAlt > 0) {
+    alert('Edição aplicada com sucesso dentro dos padrões da CLT! Clique em "Salvar Escala" se desejar gravar esta atualização no histórico.');
+  }
+}

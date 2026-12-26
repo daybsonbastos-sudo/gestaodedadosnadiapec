@@ -1435,6 +1435,9 @@
               </div>
 
               <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="openModalEditarSemanaEscala()" class="px-4 py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition">
+                  <i data-lucide="calendar-cog" class="w-4 h-4"></i> Editar Semana (Urgência)
+                </button>
                 <button type="button" onclick="salvarEscalaAtual()" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition">
                   <i data-lucide="save" class="w-4 h-4"></i> Salvar Escala
                 </button>
@@ -2277,6 +2280,92 @@
           <button type="submit" class="px-5 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold rounded-xl text-xs shadow-md">Salvar Estoque</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: EDITAR SEMANA DA ESCALA (URGÊNCIAS COM TRAVA LEGAL CLT) -->
+  <div id="modalEditarSemanaEscala" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-[#0e1411] border border-[#22332a] rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <!-- Cabeçalho -->
+      <div class="p-4 sm:p-5 border-b border-[#1b2720] bg-[#111915] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40">Edição de Urgência</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Validação CLT Obrigatória</span>
+          </div>
+          <h3 class="text-base font-bold text-white flex items-center gap-2 mt-1">
+            <i data-lucide="calendar-cog" class="w-5 h-5 text-amber-400"></i>
+            Editar Semana da Escala
+          </h3>
+          <p class="text-[11px] text-gray-400 mt-0.5">Selecione a semana e clique nas células para alternar entre <strong>T (Trabalho)</strong> e <strong>F (Folga)</strong>. O fechamento só é permitido dentro das normas da CLT.</p>
+        </div>
+
+        <button type="button" onclick="cancelarEdicaoSemanaEscala()" class="self-end sm:self-start text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-[#1a2620] transition" title="Cancelar e descartar">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Barra de Seleção de Semana & Filtros -->
+      <div class="p-4 border-b border-[#19231d] bg-[#0b100d] flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5 flex-1">
+          <div class="flex-1 min-w-[230px]">
+            <label class="block text-[10px] font-bold text-gray-400 uppercase mb-1">Selecione a Semana para Editar</label>
+            <select id="escalaEditSemanaSelect" onchange="renderTabelaEdicaoSemana()" class="w-full bg-[#121a15] border border-[#223228] rounded-xl px-3 py-2 text-xs text-white font-semibold focus:outline-none focus:border-amber-500 cursor-pointer">
+              <!-- Preenchido dinamicamente -->
+            </select>
+          </div>
+          <div class="w-full sm:w-56">
+            <label class="block text-[10px] font-bold text-gray-400 uppercase mb-1">Filtrar Colaborador</label>
+            <input type="text" id="escalaEditBuscaColab" oninput="renderTabelaEdicaoSemana()" placeholder="Nome ou função..." class="w-full bg-[#121a15] border border-[#223228] rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500">
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 self-end">
+          <span id="escalaEditAlteracoesBadge" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#141d18] border border-[#223128] text-gray-300">
+            0 alterações
+          </span>
+          <button type="button" onclick="resetarRascunhoEdicaoSemana()" class="px-3 py-1.5 bg-[#17211b] hover:bg-[#1f2d25] border border-[#26362c] text-gray-300 text-xs font-semibold rounded-xl flex items-center gap-1 transition" title="Voltar ao estado original antes de abrir esta edição">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Desfazer Tudo
+          </button>
+        </div>
+      </div>
+
+      <!-- Conteúdo Rolável: Grade Semanal + Painel de Validação CLT -->
+      <div class="p-4 sm:p-5 overflow-y-auto custom-scrollbar flex-1 space-y-4">
+        <!-- Dica rápida -->
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#111915] border border-[#1d2a22] rounded-xl px-3.5 py-2 text-gray-300">
+          <span>💡 <strong>Clique em qualquer dia</strong> para alternar entre <strong class="text-white">T</strong> (Trabalho) e <strong class="text-emerald-400">F</strong> (Folga). Você pode trocar de semana no seletor acima para compensar folgas antes de confirmar.</span>
+          <span class="text-[10px] text-amber-300 font-semibold">• Ponto âmbar = célula editada</span>
+        </div>
+
+        <!-- Tabela Semanal Interativa -->
+        <div class="overflow-x-auto custom-scrollbar border border-[#1c2821] rounded-xl">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead id="escalaEditSemanaHead"></thead>
+            <tbody id="escalaEditSemanaBody" class="divide-y divide-[#17201b]"></tbody>
+          </table>
+        </div>
+
+        <!-- Painel de Análise Legal CLT em Tempo Real -->
+        <div id="escalaEditValidacaoBox" class="rounded-xl p-4 border space-y-2">
+          <!-- Renderizado dinamicamente a cada edição -->
+        </div>
+      </div>
+
+      <!-- Rodapé com Trava CLT -->
+      <div class="p-4 border-t border-[#1b2720] bg-[#111915] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div id="escalaEditFooterInfo" class="text-[11px] text-gray-400">
+          Validação automática ativa conforme CLT atual (Art. 67 CLT, CF Art. 7º XV, OJ 410 TST, Lei 10.101/2000).
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" onclick="cancelarEdicaoSemanaEscala()" class="px-4 py-2 bg-[#18221c] hover:bg-[#212e26] text-gray-300 font-semibold rounded-xl text-xs transition">
+            Descartar e Cancelar
+          </button>
+          <button type="button" id="btnConfirmarEdicaoSemana" onclick="confirmarEdicaoSemanaEscala()" class="px-5 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black rounded-xl text-xs flex items-center gap-1.5 shadow-md transition">
+            <i data-lucide="shield-check" class="w-4 h-4"></i> Aplicar e Fechar Edição
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
