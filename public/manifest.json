@@ -1,0 +1,49 @@
+{
+  "id": "/",
+  "name": "Gestão de Dados Confinamento — Nadia Pec",
+  "short_name": "Nadia Pec",
+  "description": "Sistema de Gestão de Confinamento: Rebanho, Movimentação de Gado, Embarques, Estoques e Escala de Trabalho 5x2",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#070a08",
+  "theme_color": "#0c120f",
+  "lang": "pt-BR",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Relatório de Rebanho",
+      "short_name": "Rebanho",
+      "url": "/?view=rebanho",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Movimentação de Gado",
+      "short_name": "Gado",
+      "url": "/?view=estoque",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Escala de Trabalho 5x2",
+      "short_name": "Escala",
+      "url": "/?view=escala",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

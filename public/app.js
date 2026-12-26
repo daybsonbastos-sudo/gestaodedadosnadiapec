@@ -17,6 +17,7 @@ let supabaseClient = null;
 
 // Inicialização
 document.addEventListener('DOMContentLoaded', async () => {
+  initPWAAndroid();
   await initSupabaseClient();
   checkAuthCallback();
   checkSession();
@@ -138,7 +139,57 @@ function applyUserPermissions() {
     else cardMovGado.classList.add('hidden');
   }
 
-  navigateTo('inicio');
+  // Sincronizar navegação mobile Android (barra inferior e gaveta de menu)
+  const mobNavMap = {
+    'rebanho': document.getElementById('mob-nav-rebanho'),
+    'estoque': document.getElementById('mob-nav-estoque'),
+    'escala': document.getElementById('mob-nav-escala')
+  };
+  Object.keys(mobNavMap).forEach(m => {
+    const el = mobNavMap[m];
+    if (el) {
+      if (isSuperAdmin || userMods.includes(m)) el.classList.remove('hidden');
+      else el.classList.add('hidden');
+    }
+  });
+
+  const mobDrawerMap = {
+    'rebanho': document.getElementById('mob-drawer-rebanho'),
+    'embarque': document.getElementById('mob-drawer-embarque'),
+    'transferencia-insumos': document.getElementById('mob-drawer-transferencia-insumos'),
+    'estoque': document.getElementById('mob-drawer-estoque'),
+    'escala': document.getElementById('mob-drawer-escala'),
+    'dashboard': document.getElementById('mob-drawer-dashboard'),
+    'admin': document.getElementById('mob-drawer-admin')
+  };
+  Object.keys(mobDrawerMap).forEach(m => {
+    const el = mobDrawerMap[m];
+    if (el) {
+      if (isSuperAdmin || userMods.includes(m)) el.classList.remove('hidden');
+      else el.classList.add('hidden');
+    }
+  });
+
+  const mobDrawerMov = document.getElementById('mob-drawer-movgado');
+  if (mobDrawerMov) {
+    if (isSuperAdmin || userMods.includes('rebanho') || userMods.includes('estoque')) mobDrawerMov.classList.remove('hidden');
+    else mobDrawerMov.classList.add('hidden');
+  }
+
+  const mobUserLbl = document.getElementById('mobDrawerUserLabel');
+  if (mobUserLbl && currentUser) {
+    mobUserLbl.textContent = `${currentUser.name} • ${(currentUser.role || '').toUpperCase()}`;
+  }
+
+  // Suporte a atalhos do ícone PWA Android (?view=rebanho, ?view=escala, ?view=estoque)
+  const urlParams = new URLSearchParams(window.location.search);
+  const shortcutView = urlParams.get('view');
+  const allowedShortcut = ['rebanho', 'estoque', 'escala', 'embarque', 'dashboard', 'transferencia-insumos'];
+  if (shortcutView && allowedShortcut.includes(shortcutView) && (isSuperAdmin || userMods.includes(shortcutView))) {
+    navigateTo(shortcutView);
+  } else {
+    navigateTo('inicio');
+  }
 }
 
 let authMode = 'login';
@@ -326,6 +377,27 @@ function navigateTo(viewId) {
   if (activeBtn) {
     activeBtn.className = 'nav-btn flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-black shadow-sm';
   }
+
+  // Barra inferior mobile Android
+  const mobNav = document.getElementById('mobileBottomNav');
+  if (mobNav) {
+    if (!currentUser || viewId === 'login' || viewId === 'pendente') {
+      mobNav.classList.add('hidden');
+    } else {
+      mobNav.classList.remove('hidden');
+    }
+  }
+  document.querySelectorAll('.mob-nav-btn').forEach(btn => {
+    btn.classList.remove('text-emerald-400', 'font-bold', 'bg-emerald-500/10');
+    btn.classList.add('text-gray-400', 'font-medium');
+  });
+  const activeMobBtn = document.getElementById('mob-nav-' + viewId);
+  if (activeMobBtn) {
+    activeMobBtn.classList.remove('text-gray-400', 'font-medium');
+    activeMobBtn.classList.add('text-emerald-400', 'font-bold', 'bg-emerald-500/10');
+  }
+
+  window.scrollTo({ top: 0, behavior: 'instant' });
 
   if (viewId === 'inicio') loadInicioData();
   else if (viewId === 'rebanho') loadRebanhoData();
@@ -5626,5 +5698,111 @@ function confirmarEdicaoSemanaEscala() {
 
   if (nAlt > 0) {
     alert('Edição aplicada com sucesso dentro dos padrões da CLT! Clique em "Salvar Escala" se desejar gravar esta atualização no histórico.');
+  }
+}
+
+// =============================================================
+// PWA ANDROID & NAVEGAÇÃO MOBILE (INSTALAÇÃO COMO APLICATIVO)
+// =============================================================
+let deferredPwaPrompt = null;
+
+function isRunningAsInstalledApp() {
+  return window.matchMedia('(display-mode: standalone)').matches ||
+         window.navigator.standalone === true ||
+         document.referrer.includes('android-app://');
+}
+
+function initPWAAndroid() {
+  // Registrar Service Worker para habilitar download/instalação como App no Android
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js')
+      .then(() => console.log('PWA Service Worker registrado com sucesso.'))
+      .catch(err => console.warn('Falha ao registrar Service Worker:', err));
+  }
+
+  const btnHeader = document.getElementById('btnInstallAppHeader');
+  const btnDrawer = document.getElementById('btnInstallAppDrawer');
+  const banner = document.getElementById('pwaInstallBanner');
+
+  // Se já estiver rodando como App instalado, esconde botões/banners de instalação
+  if (isRunningAsInstalledApp()) {
+    if (btnHeader) btnHeader.classList.add('hidden');
+    if (btnDrawer) btnDrawer.classList.add('hidden');
+    if (banner) banner.classList.add('hidden');
+    return;
+  }
+
+  // Exibir botão discreto no header para permitir instalação a qualquer momento
+  if (btnHeader) btnHeader.classList.remove('hidden');
+
+  // Em dispositivos mobile Android/iOS, exibir banner amigável se usuário não dispensou
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const dismissed = localStorage.getItem('pwa_banner_dismissed') === '1';
+  if (isMobile && !dismissed && banner) {
+    banner.classList.remove('hidden');
+  }
+
+  // Capturar o prompt nativo oficial de instalação do Chrome/Edge Android
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPwaPrompt = e;
+    if (btnHeader) btnHeader.classList.remove('hidden');
+    if (!dismissed && banner) banner.classList.remove('hidden');
+  });
+
+  // Quando o usuário concluir a instalação no Android
+  window.addEventListener('appinstalled', () => {
+    deferredPwaPrompt = null;
+    if (btnHeader) btnHeader.classList.add('hidden');
+    if (btnDrawer) btnDrawer.classList.add('hidden');
+    if (banner) banner.classList.add('hidden');
+  });
+}
+
+async function acionarInstalacaoPWA() {
+  if (deferredPwaPrompt) {
+    try {
+      deferredPwaPrompt.prompt();
+      const choice = await deferredPwaPrompt.userChoice;
+      if (choice && choice.outcome === 'accepted') {
+        deferredPwaPrompt = null;
+        const banner = document.getElementById('pwaInstallBanner');
+        const btnHeader = document.getElementById('btnInstallAppHeader');
+        if (banner) banner.classList.add('hidden');
+        if (btnHeader) btnHeader.classList.add('hidden');
+      }
+      return;
+    } catch (err) {
+      console.warn('Erro ao abrir prompt PWA:', err);
+    }
+  }
+
+  // Fallback: exibir guia visual rápido para instalação pelo menu do navegador
+  const modal = document.getElementById('modalPwaInstallHelp');
+  if (modal) {
+    modal.classList.remove('hidden');
+    if (window.lucide) window.lucide.createIcons();
+  }
+}
+
+function dispensarBannerPWA() {
+  localStorage.setItem('pwa_banner_dismissed', '1');
+  const banner = document.getElementById('pwaInstallBanner');
+  if (banner) banner.classList.add('hidden');
+}
+
+function closeModalPwaHelp() {
+  const modal = document.getElementById('modalPwaInstallHelp');
+  if (modal) modal.classList.add('hidden');
+}
+
+function toggleMobileMenuDrawer(open) {
+  const drawer = document.getElementById('mobileMenuDrawer');
+  if (!drawer) return;
+  if (open) {
+    drawer.classList.remove('hidden');
+    if (window.lucide) window.lucide.createIcons();
+  } else {
+    drawer.classList.add('hidden');
   }
 }

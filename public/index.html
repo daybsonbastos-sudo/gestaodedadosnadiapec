@@ -2,8 +2,17 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Gestão de Dados de Confinamento</title>
+  <!-- PWA & Otimização Android / Mobile -->
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0c120f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Nadia Pec">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <!-- Tailwind CSS & Lucide Icons -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
@@ -36,10 +45,18 @@
     }
   </script>
   <style>
-    body {
+    html, body {
       background-color: #080b09;
       color: #e5e7eb;
       font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: contain;
+    }
+    button, a, select, input, label {
+      touch-action: manipulation;
+    }
+    .custom-scrollbar {
+      -webkit-overflow-scrolling: touch;
     }
     .custom-scrollbar::-webkit-scrollbar {
       width: 6px;
@@ -55,26 +72,34 @@
     .custom-scrollbar::-webkit-scrollbar-thumb:hover {
       background: #22c55e;
     }
+    .pb-safe {
+      padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    }
+    @media (max-width: 767px) {
+      input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="date"], select, textarea {
+        font-size: 14px;
+      }
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col bg-[#070a08] text-gray-200">
 
   <!-- TOPBAR -->
-  <header class="border-b border-[#18221c] bg-[#0c120f]/95 sticky top-0 z-50 backdrop-blur">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+  <header class="border-b border-[#18221c] bg-[#0c120f]/95 sticky top-0 z-40 backdrop-blur">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2">
       
       <!-- Logo e Título Atualizado: Gestão de Dados de Confinamento -->
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-          <i data-lucide="beef" class="w-5 h-5"></i>
+      <div onclick="if(currentUser) navigateTo('inicio')" class="flex items-center gap-2.5 cursor-pointer shrink-0">
+        <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+          <i data-lucide="beef" class="w-4 h-4 sm:w-5 sm:h-5"></i>
         </div>
         <div>
-          <div class="font-bold text-sm tracking-wide text-white leading-tight">Gestão de Dados</div>
-          <div class="text-[10px] font-semibold text-emerald-500 uppercase tracking-widest">CONFINAMENTO</div>
+          <div class="font-bold text-xs sm:text-sm tracking-wide text-white leading-tight">Gestão de Dados</div>
+          <div class="text-[9px] sm:text-[10px] font-semibold text-emerald-500 uppercase tracking-widest">CONFINAMENTO</div>
         </div>
       </div>
 
-      <!-- Navegação Principal com Módulos Controlados por Permissão -->
+      <!-- Navegação Principal com Módulos Controlados por Permissão (Desktop) -->
       <nav id="navMenu" class="hidden md:flex items-center gap-1 bg-[#101713] p-1 rounded-xl border border-[#1b2520]">
         <button onclick="navigateTo('inicio')" id="nav-inicio" class="nav-btn flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-black shadow-sm">
           <i data-lucide="home" class="w-4 h-4"></i> Início
@@ -102,15 +127,42 @@
         </button>
       </nav>
 
-      <!-- Usuário e Status -->
-      <div id="userArea" class="flex items-center gap-3">
-        <!-- Renderizado dinamicamente -->
+      <!-- Botão Instalar App + Usuário e Status -->
+      <div class="flex items-center gap-2">
+        <button type="button" id="btnInstallAppHeader" onclick="acionarInstalacaoPWA()" class="hidden px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-400 text-[11px] font-bold flex items-center gap-1.5 transition shrink-0" title="Baixar e instalar como aplicativo no celular">
+          <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+          <span>Instalar App</span>
+        </button>
+        <div id="userArea" class="flex items-center gap-2 sm:gap-3">
+          <!-- Renderizado dinamicamente -->
+        </div>
       </div>
     </div>
   </header>
 
+  <!-- BANNER DE INSTALAÇÃO APP ANDROID (Aparece apenas no navegador quando ainda não instalado) -->
+  <div id="pwaInstallBanner" class="hidden bg-gradient-to-r from-[#0c1d16] via-[#10251c] to-[#0c1d16] border-b border-emerald-500/30 px-4 py-2.5">
+    <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <img src="/icons/icon-192.png" alt="Nadia Pec" class="w-9 h-9 rounded-xl border border-emerald-500/40 shrink-0">
+        <div class="min-w-0">
+          <div class="text-xs font-bold text-white truncate">Instalar App Nadia Pec no Android</div>
+          <div class="text-[10px] text-emerald-300/90 truncate">Acesso rápido em tela cheia direto da tela inicial do celular</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" onclick="acionarInstalacaoPWA()" class="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-black rounded-lg text-[11px] flex items-center gap-1 shadow-md transition">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i> Baixar App
+        </button>
+        <button type="button" onclick="dispensarBannerPWA()" class="p-1 text-gray-400 hover:text-white" title="Dispensar">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- CONTEÚDO PRINCIPAL (SPA) -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-6">
 
     <!-- VIEW 0: TELA DE LOGIN / REGISTRO / CONFIRMAÇÃO DE SENHA -->
     <div id="view-login" class="hidden max-w-md mx-auto my-12">
@@ -2413,6 +2465,133 @@
       <div class="p-3.5 border-t border-[#1b2720] bg-[#111915] flex justify-end">
         <button type="button" onclick="closeModalFuncoesEscala()" class="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold rounded-xl text-xs transition">
           Concluir
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BARRA DE NAVEGAÇÃO INFERIOR NATIVA ANDROID / MOBILE -->
+  <nav id="mobileBottomNav" class="hidden md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0c120f]/95 backdrop-blur-md border-t border-[#1b2720] px-2 pt-1.5 pb-safe shadow-2xl">
+    <div class="grid grid-cols-5 gap-1 max-w-md mx-auto">
+      <button type="button" onclick="navigateTo('inicio')" id="mob-nav-inicio" class="mob-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold text-emerald-400">
+        <i data-lucide="home" class="w-5 h-5 mb-0.5"></i>
+        <span>Início</span>
+      </button>
+      <button type="button" onclick="navigateTo('rebanho')" id="mob-nav-rebanho" class="mob-nav-btn hidden flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-medium text-gray-400">
+        <i data-lucide="layout-grid" class="w-5 h-5 mb-0.5"></i>
+        <span>Rebanho</span>
+      </button>
+      <button type="button" onclick="navigateTo('estoque')" id="mob-nav-estoque" class="mob-nav-btn hidden flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-medium text-gray-400">
+        <i data-lucide="activity" class="w-5 h-5 mb-0.5"></i>
+        <span>Mov./Est.</span>
+      </button>
+      <button type="button" onclick="navigateTo('escala')" id="mob-nav-escala" class="mob-nav-btn hidden flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-medium text-gray-400">
+        <i data-lucide="calendar-check-2" class="w-5 h-5 mb-0.5"></i>
+        <span>Escala</span>
+      </button>
+      <button type="button" onclick="toggleMobileMenuDrawer(true)" id="mob-nav-menu" class="mob-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-medium text-gray-400">
+        <i data-lucide="menu" class="w-5 h-5 mb-0.5"></i>
+        <span>Menu</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- GAVETA DE MENU COMPLETO PARA MOBILE / ANDROID -->
+  <div id="mobileMenuDrawer" class="hidden md:hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end">
+    <div onclick="toggleMobileMenuDrawer(false)" class="absolute inset-0"></div>
+    <div class="relative w-full bg-[#0e1411] border-t border-[#22332a] rounded-t-3xl p-5 pb-safe max-h-[85vh] overflow-y-auto custom-scrollbar space-y-4 shadow-2xl">
+      <div class="w-10 h-1 bg-[#283a30] rounded-full mx-auto"></div>
+      <div class="flex items-center justify-between border-b border-[#19241e] pb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white">Menu de Módulos</h3>
+          <p id="mobDrawerUserLabel" class="text-[11px] text-emerald-400 font-medium">-</p>
+        </div>
+        <button type="button" onclick="toggleMobileMenuDrawer(false)" class="p-1.5 rounded-xl bg-[#16211b] text-gray-400 hover:text-white">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <button type="button" onclick="navigateTo('inicio'); toggleMobileMenuDrawer(false);" class="flex items-center gap-2.5 p-3 rounded-xl bg-[#131c17] border border-[#1f2d25] text-left text-xs font-bold text-white">
+          <i data-lucide="home" class="w-4 h-4 text-emerald-400 shrink-0"></i> Início
+        </button>
+        <button type="button" id="mob-drawer-rebanho" onclick="navigateTo('rebanho'); toggleMobileMenuDrawer(false);" class="hidden flex items-center gap-2.5 p-3 rounded-xl bg-[#131c17] border border-[#1f2d25] text-left text-xs font-bold text-white">
+          <i data-lucide="layout-grid" class="w-4 h-4 text-sky-400 shrink-0"></i> Rebanho
+        </button>
+        <button type="button" id="mob-drawer-movgado" onclick="navigateTo('estoque'); switchEstoqueTab('gado'); toggleMobileMenuDrawer(false);" class="hidden flex items-center gap-2.5 p-3 rounded-xl bg-[#131c17] border border-[#1f2d25] text-left text-xs font-bold text-white">
+          <i data-lucide="activity" class="w-4 h-4 text-emerald-400 shrink-0"></i> Mov. Rebanho
+        </button>
+        <button type="button" id="mob-drawer-embarque" onclick="navigateTo('embarque'); toggleMobileMenuDrawer(false);" class="hidden flex items-center gap-2.5 p-3 rounded-xl bg-[#131c17] border border-[#1f2d25] text-left text-xs font-bold text-white">
+          <i data-lucide="truck" class="w-4 h-4 text-amber-400 shrink-0"></i> Embarques
+        </button>
+        <button type="button" id="mob-drawer-transferencia-insumos" onclick="navigateTo('transferencia-insumos'); toggleMobileMenuDrawer(false);" class="hidden flex items-center gap-2.5 p-3 rounded-xl bg-[#131c17] border border-[#1f2d25] text-left text-xs font-bold text-white">
+          <i data-lucide="arrow-left-right" class="w-4 h-4 text-blue-400 shrink-0"></i> Transf. Insumos
+        </button>
+        <button type="button" id="mob-drawer-estoque" onclick="navigateTo('estoque'); switchEstoqueTab('insumos'); toggleMobileMenuDrawer(false);" class="hidden flex items-center gap-2.5 p-3 rounded-xl bg-[#131c17] border border-[#1f2d25] text-left text-xs font-bold text-white">
+          <i data-lucide="boxes" class="w-4 h-4 text-purple-400 shrink-0"></i> Estoque Insumos
+        </button>
+        <button type="button" id="mob-drawer-escala" onclick="navigateTo('escala'); toggleMobileMenuDrawer(false);" class="hidden flex items-center gap-2.5 p-3 rounded-xl bg-[#131c17] border border-[#1f2d25] text-left text-xs font-bold text-white">
+          <i data-lucide="calendar-check-2" class="w-4 h-4 text-cyan-400 shrink-0"></i> Escala 5x2
+        </button>
+        <button type="button" id="mob-drawer-dashboard" onclick="navigateTo('dashboard'); toggleMobileMenuDrawer(false);" class="hidden flex items-center gap-2.5 p-3 rounded-xl bg-[#131c17] border border-[#1f2d25] text-left text-xs font-bold text-white">
+          <i data-lucide="bar-chart-3" class="w-4 h-4 text-emerald-400 shrink-0"></i> Dashboard
+        </button>
+        <button type="button" id="mob-drawer-admin" onclick="navigateTo('admin'); toggleMobileMenuDrawer(false);" class="hidden flex items-center gap-2.5 p-3 rounded-xl bg-[#131c17] border border-[#1f2d25] text-left text-xs font-bold text-white">
+          <i data-lucide="settings" class="w-4 h-4 text-gray-300 shrink-0"></i> Admin
+        </button>
+      </div>
+
+      <div class="pt-2 border-t border-[#19241e] flex flex-col gap-2">
+        <button type="button" id="btnInstallAppDrawer" onclick="toggleMobileMenuDrawer(false); acionarInstalacaoPWA();" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 font-bold text-xs flex items-center justify-center gap-2">
+          <i data-lucide="smartphone" class="w-4 h-4"></i> Instalar Aplicativo no Celular (Android)
+        </button>
+        <button type="button" onclick="toggleMobileMenuDrawer(false); logout();" class="w-full py-2.5 px-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 font-bold text-xs flex items-center justify-center gap-2">
+          <i data-lucide="log-out" class="w-4 h-4"></i> Sair da Conta
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: INSTRUÇÕES DE INSTALAÇÃO DO APP NO ANDROID / CELULAR -->
+  <div id="modalPwaInstallHelp" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#0e1411] border border-[#22332a] rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-[#1a251e] pb-3">
+        <div class="flex items-center gap-2.5">
+          <img src="/icons/icon-192.png" alt="App Nadia Pec" class="w-9 h-9 rounded-xl border border-emerald-500/40">
+          <div>
+            <h3 class="text-sm font-bold text-white">Instalar App Nadia Pec</h3>
+            <p class="text-[11px] text-emerald-400">Rode em tela cheia direto do celular</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModalPwaHelp()" class="text-gray-400 hover:text-white p-1">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs text-gray-300">
+        <div class="bg-[#121a15] border border-[#1e2c24] rounded-xl p-3 space-y-1.5">
+          <div class="font-bold text-emerald-400 flex items-center gap-1.5">
+            <i data-lucide="smartphone" class="w-4 h-4"></i> No Android (Google Chrome / Edge):
+          </div>
+          <ol class="list-decimal pl-4 space-y-1 text-[11px] text-gray-300">
+            <li>Toque no menu <strong>⋮ (três pontinhos)</strong> no canto superior direito do navegador.</li>
+            <li>Toque em <strong>"Instalar aplicativo"</strong> ou <strong>"Adicionar à tela inicial"</strong>.</li>
+            <li>Confirme em <strong>"Instalar"</strong> — o ícone <strong>Nadia Pec</strong> aparecerá junto aos seus aplicativos!</li>
+          </ol>
+        </div>
+
+        <div class="bg-[#121a15] border border-[#1e2c24] rounded-xl p-3 space-y-1.5">
+          <div class="font-bold text-sky-400">No iPhone (Safari):</div>
+          <ol class="list-decimal pl-4 space-y-1 text-[11px] text-gray-300">
+            <li>Toque no botão <strong>Compartilhar</strong> (quadrado com seta para cima).</li>
+            <li>Selecione <strong>"Adicionar à Tela de Início"</strong> e toque em <strong>Adicionar</strong>.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="flex justify-end pt-1">
+        <button type="button" onclick="closeModalPwaHelp()" class="px-5 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold rounded-xl text-xs">
+          Entendi
         </button>
       </div>
     </div>
