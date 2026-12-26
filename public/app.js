@@ -5182,7 +5182,7 @@ function clonarEscalaProfundo(esc) {
   return JSON.parse(JSON.stringify(esc));
 }
 
-function recalcularEscalaCompleta(esc) {
+function recalcularEscalaCompleta(esc, celulasAlteradasSet = null) {
   if (!esc || !Array.isArray(esc.dias) || !Array.isArray(esc.resumoColaboradores)) return esc;
 
   const colById = {};
@@ -5326,37 +5326,44 @@ function recalcularEscalaCompleta(esc) {
 
     // 1) Art. 67 CLT / OJ 410 TST: máximo 6 dias consecutivos trabalhados
     st.streaksViolados.forEach(v => {
-      errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: ficou com <strong>${v.dias} dias consecutivos trabalhados</strong> (${formatBRDate(v.inicio)} a ${formatBRDate(v.fim)}). A CLT (Art. 67 / OJ 410 TST) permite no máximo <strong>6 dias seguidos</strong> sem folga.`);
+      errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: ficou com <strong>${v.dias} dias consecutivos trabalhados</strong> (${formatBRDate(v.inicio)} a ${formatBRDate(v.fim)}). A CLT (Art. 67) permite no máximo <strong>6 dias seguidos</strong> sem folga.`);
     });
 
-    // 2) CF Art. 7º XV / Art. 67 CLT: mínimo 1 folga (DSR) em toda semana completa de 7 dias
+    // 2) Escala 5x2 / CLT: 2 folgas obrigatórias na semana (período de Segunda a Domingo)
     semanas.forEach(sem => {
-      if (sem.dias.length < 7) return;
+      const ehSemanaCompletaSegDom = sem.dias.length === 7 && sem.dias[0].diaSemana === 1 && sem.dias[6].diaSemana === 0;
+      const ehSemana7Dias = sem.dias.length >= 7;
+      if (!ehSemana7Dias) return;
+
       const folgasNaSemana = sem.dias.filter(d => {
         const cell = d.statusPorColaborador && d.statusPorColaborador[c.id];
         return cell && (cell.tipo === 'FOLGA_FIXA' || cell.tipo === 'FOLGA_DOMINGO');
       }).length;
-      if (folgasNaSemana === 0) {
-        errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: ficou sem nenhuma folga (DSR) na <strong>Semana ${sem.numero}</strong> (${formatBRDate(sem.dataInicio)} a ${formatBRDate(sem.dataFim)}). A CLT exige no mínimo 1 descanso semanal remunerado por semana.`);
+
+      // Verificar se o colaborador teve alteração nesta semana (ou se a validação é global sem filtro de células alteradas)
+      const colAlteradoNaSemana = !celulasAlteradasSet || sem.dias.some(d => celulasAlteradasSet.has(`${d.data}|${c.id}`));
+
+      if (colAlteradoNaSemana && folgasNaSemana < 2) {
+        const labelSem = ehSemanaCompletaSegDom ? 'Segunda a Domingo' : '7 dias';
+        errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: possui apenas <strong>${folgasNaSemana} folga(s)</strong> na <strong>Semana ${sem.numero}</strong> (${formatBRDate(sem.dataInicio)} a ${formatBRDate(sem.dataFim)} — ${labelSem}). São obrigatórias <strong>2 folgas por semana (Segunda a Domingo)</strong>.`);
+      } else if (folgasNaSemana === 0) {
+        errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: ficou sem nenhuma folga (DSR) na <strong>Semana ${sem.numero}</strong> (${formatBRDate(sem.dataInicio)} a ${formatBRDate(sem.dataFim)}).`);
       }
     });
 
-    // 3) Lei 10.101/2000 Art. 6º / Regra da Escala 5x2: domingos de folga obrigatórios por mês
+    // 3) Lei 10.101/2000 Art. 6º / CLT: mínimo de 1 domingo de folga no mês obrigatório
     let cumpreDomingo = true;
     mesesCompletos.forEach(ym => {
       const [ano, mes] = ym.split('-');
       const nomeMes = (MESES_PT[parseInt(mes, 10) - 1] || mes) + '/' + ano;
       const qtd = st.domingosPorMes[ym] || 0;
-      const domsDisp = (domingosPorMes[ym] || []).length;
 
       if (qtd < 1) {
         cumpreDomingo = false;
         todosCumpremDomingo = false;
-        errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: ficou com <strong>0 domingos de folga</strong> em <strong>${nomeMes}</strong>. A legislação trabalhista (Lei 10.101/2000 / CLT) exige no mínimo 1 domingo de folga no mês.`);
-      } else if (metaDom >= 2 && domsDisp >= 4 && qtd < 2) {
-        cumpreDomingo = false;
-        todosCumpremDomingo = false;
-        errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: ficou com apenas <strong>${qtd} domingo de folga</strong> em <strong>${nomeMes}</strong> (a regra desta escala 5x2 exige <strong>2 domingos/mês</strong>). Conceda outro domingo de folga em outra semana de ${nomeMes}.`);
+        errosCLT.push(`<strong>${escapeHtmlAttr(c.nome)}</strong>: ficou com <strong>0 domingos de folga</strong> em <strong>${nomeMes}</strong>. É obrigatório manter no mínimo <strong>1 domingo de folga no mês</strong> (Lei 10.101/2000 / CLT).`);
+      } else if (metaDom >= 2 && qtd < 2 && (!celulasAlteradasSet || celulasAlteradasSet.size > 0)) {
+        avisosOperacionais.push(`${c.nome} ficou com ${qtd} domingo de folga em ${nomeMes} (dentro do mínimo legal de 1 domingo/mês, abaixo da meta original de 2 domingos/mês).`);
       }
     });
 
@@ -5484,8 +5491,8 @@ function alternarDiaEdicaoSemana(dataISO, colId) {
 function renderTabelaEdicaoSemana() {
   if (!escalaEdicaoDraft) return;
 
-  // 1. Rodar análise trabalhista completa (CLT) sobre o rascunho
-  const validacao = recalcularEscalaCompleta(escalaEdicaoDraft);
+  // 1. Rodar análise trabalhista completa (CLT) considerando 2 folgas obrigatórias/semana (Seg-Dom) e mín. 1 domingo/mês
+  const validacao = recalcularEscalaCompleta(escalaEdicaoDraft, escalaEdicaoCelulasAlteradas);
   escalaEdicaoSemanas = agruparDiasEmSemanasEscala(escalaEdicaoDraft.dias);
 
   const selIdx = parseInt(document.getElementById('escalaEditSemanaSelect')?.value || '0', 10);
@@ -5526,7 +5533,7 @@ function renderTabelaEdicaoSemana() {
             </th>
           `;
         }).join('')}
-        <th class="py-2.5 px-2 text-center min-w-[85px]">Folgas Sem.</th>
+        <th class="py-2.5 px-2 text-center min-w-[96px]">Folgas (Seg–Dom)</th>
       </tr>
     `;
   }
@@ -5577,7 +5584,8 @@ function renderTabelaEdicaoSemana() {
           `;
         }).join('');
 
-        const semOk = semana.dias.length < 7 || folgasNaSem >= 1;
+        const colAlteradoNestaSem = semana.dias.some(d => escalaEdicaoCelulasAlteradas.has(`${d.data}|${col.id}`));
+        const semOk = semana.dias.length < 7 ? true : (colAlteradoNestaSem ? folgasNaSem >= 2 : folgasNaSem >= 1);
 
         return `
           <tr class="hover:bg-[#111915] transition-colors">
@@ -5586,8 +5594,8 @@ function renderTabelaEdicaoSemana() {
               <div class="text-[10px] text-cyan-400">${escapeHtmlAttr(col.funcao)} • Máx: <span class="${col.maxDiasConsecutivos <= 6 ? 'text-emerald-400' : 'text-red-400 font-bold'}">${col.maxDiasConsecutivos}d</span></div>
             </td>
             ${tds}
-            <td class="py-2 px-2 text-center font-bold text-xs ${semOk ? 'text-emerald-400' : 'text-red-400'}">
-              ${folgasNaSem} ${folgasNaSem === 1 ? 'folga' : 'folgas'}
+            <td class="py-2 px-2 text-center font-bold text-xs ${semOk ? (folgasNaSem >= 2 ? 'text-emerald-400' : 'text-amber-300') : 'text-red-400'}">
+              ${folgasNaSem}/2 ${folgasNaSem === 1 ? 'folga' : 'folgas'}
             </td>
           </tr>
         `;
@@ -5606,7 +5614,7 @@ function renderTabelaEdicaoSemana() {
           <i data-lucide="shield-check" class="w-5 h-5 text-emerald-400 shrink-0 mt-0.5"></i>
           <div>
             <div class="text-xs font-black uppercase tracking-wide text-emerald-400">✓ Escala dentro dos padrões legais da CLT atual</div>
-            <div class="text-[11px] text-gray-300 mt-0.5">Todos os colaboradores respeitam o limite máximo de 6 dias consecutivos, o DSR semanal obrigatório e os domingos de folga no mês. Edição liberada para fechamento.</div>
+            <div class="text-[11px] text-gray-300 mt-0.5">Alterações validadas: <strong>2 folgas obrigatórias na semana (Segunda a Domingo)</strong>, <strong>mínimo de 1 domingo de folga no mês</strong> e limite máximo de 6 dias consecutivos. Fechamento liberado.</div>
           </div>
         </div>
       `;
@@ -5664,8 +5672,8 @@ function renderTabelaEdicaoSemana() {
 function confirmarEdicaoSemanaEscala() {
   if (!escalaEdicaoDraft) return;
 
-  // Trava rigorosa no fechamento: revalida 100% das normas CLT
-  const validacao = recalcularEscalaCompleta(escalaEdicaoDraft);
+  // Trava rigorosa no fechamento: revalida 100% das normas CLT (2 folgas/semana Seg-Dom + mín. 1 domingo/mês + máx. 6 dias seguidos)
+  const validacao = recalcularEscalaCompleta(escalaEdicaoDraft, escalaEdicaoCelulasAlteradas);
   if (!validacao.podeFechar) {
     alert(
       'FECHAMENTO BLOQUEADO PELA LEGISLAÇÃO CLT!\n\n' +
