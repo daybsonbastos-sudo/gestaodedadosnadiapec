@@ -4558,24 +4558,24 @@ function renderEscalaGrade() {
       ${diasFiltrados.map(d => {
         const cell = d.statusPorColaborador && d.statusPorColaborador[col.id];
         const isDom = d.diaSemana === 0;
-        let badgeHtml = `<span class="text-gray-500 text-[10px] font-semibold">T</span>`;
-        let titleTxt = `${col.nome} — Trabalho normal em ${formatBRDate(d.data)}`;
+        let badgeHtml = `<span class="text-gray-300 text-[10px] font-semibold">T</span>`;
+        let titleTxt = `${col.nome} — Trabalho em ${formatBRDate(d.data)}`;
 
         if (cell) {
+          const isFolga = cell.tipo === 'FOLGA_DOMINGO' || cell.tipo === 'FOLGA_FIXA';
           if (cell.conflito) {
-            const label = cell.tipo === 'FOLGA_DOMINGO' ? 'DOM!' : (cell.tipo === 'FOLGA_FIXA' ? 'FLG!' : 'T!');
-            badgeHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-red-500/25 text-red-300 border border-red-500/60 font-black text-[9px]">${label}</span>`;
-            titleTxt = `CONFLITO em ${formatBRDate(d.data)}: ${cell.conflito}`;
+            const letra = isFolga ? 'F' : 'T';
+            badgeHtml = `<span class="inline-block px-2 py-0.5 rounded bg-red-500/25 text-red-300 border border-red-500/60 font-black text-[10px]">${letra}</span>`;
+            titleTxt = `Atenção em ${formatBRDate(d.data)}: ${cell.conflito}`;
           } else if (cell.tipo === 'FOLGA_DOMINGO') {
-            badgeHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-300 border border-sky-500/40 font-black text-[9px]">DOM</span>`;
-            titleTxt = `${col.nome} — Domingo de Folga (Escala 5x2 / CLT) em ${formatBRDate(d.data)}${col.cobertoPorNome ? ' | Coberto por: ' + col.cobertoPorNome : ''}`;
+            badgeHtml = `<span class="inline-block px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-black text-[10px]">F</span>`;
+            titleTxt = `${col.nome} — Folga em ${formatBRDate(d.data)}`;
           } else if (cell.tipo === 'FOLGA_FIXA') {
-            badgeHtml = `<span class="inline-block px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-black text-[9px]">FOLGA</span>`;
-            titleTxt = `${col.nome} — Folga Fixa Semanal em ${formatBRDate(d.data)}${col.cobertoPorNome ? ' | Coberto por: ' + col.cobertoPorNome : ''}`;
-          } else if (cell.tipo === 'COBERTURA') {
-            const nomes = (cell.cobrindoNomes || []).join(', ');
+            badgeHtml = `<span class="inline-block px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-black text-[10px]">F</span>`;
+            titleTxt = `${col.nome} — Folga em ${formatBRDate(d.data)}`;
+          } else {
             badgeHtml = `<span class="text-gray-300 text-[10px] font-semibold">T</span>`;
-            titleTxt = `${col.nome} — Trabalho (cobrindo folga de: ${nomes}) em ${formatBRDate(d.data)}`;
+            titleTxt = `${col.nome} — Trabalho em ${formatBRDate(d.data)}`;
           }
         }
 
@@ -4850,7 +4850,7 @@ function exportarEscalaPDF() {
       doc.text(`ESCALA MENSAL: ${nomeMes.toUpperCase()} / ${ano}${parteLabel}`, 14, 14);
       doc.setFontSize(8);
       doc.setTextColor(90, 90, 90);
-      doc.text('Legenda (Escala 5x2): T = Trabalho  |  FLG = Folga Fixa Semanal  |  DOM = Domingo de Folga (5x2 / CLT)', 14, 19);
+      doc.text('Legenda (Escala 5x2): T = Trabalho  |  F = Folga', 14, 19);
 
       const head = ['Colaborador', 'Função', ...bloco.map(d => `${d.data.slice(8, 10)}\n${DIAS_SEMANA_CURTO[d.diaSemana]}`)];
       const body = esc.resumoColaboradores.map(col => [
@@ -4859,8 +4859,7 @@ function exportarEscalaPDF() {
         ...bloco.map(d => {
           const cell = d.statusPorColaborador && d.statusPorColaborador[col.id];
           if (!cell) return 'T';
-          if (cell.tipo === 'FOLGA_DOMINGO') return 'DOM';
-          if (cell.tipo === 'FOLGA_FIXA') return 'FLG';
+          if (cell.tipo === 'FOLGA_DOMINGO' || cell.tipo === 'FOLGA_FIXA') return 'F';
           return 'T';
         })
       ]);
@@ -4879,13 +4878,15 @@ function exportarEscalaPDF() {
         didParseCell: function (data) {
           if (data.section === 'body' && data.column.index >= 2) {
             const val = String(data.cell.raw || '');
-            if (val === 'DOM') {
-              data.cell.styles.fillColor = [224, 242, 254];
-              data.cell.styles.textColor = [3, 105, 161];
-              data.cell.styles.fontStyle = 'bold';
-            } else if (val === 'FLG') {
-              data.cell.styles.fillColor = [209, 250, 229];
-              data.cell.styles.textColor = [4, 120, 87];
+            if (val === 'F') {
+              const diaObj = bloco[data.column.index - 2];
+              if (diaObj && diaObj.diaSemana === 0) {
+                data.cell.styles.fillColor = [224, 242, 254];
+                data.cell.styles.textColor = [3, 105, 161];
+              } else {
+                data.cell.styles.fillColor = [209, 250, 229];
+                data.cell.styles.textColor = [4, 120, 87];
+              }
               data.cell.styles.fontStyle = 'bold';
             }
           }

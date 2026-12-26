@@ -2378,10 +2378,8 @@ app.post('/api/escala/export/excel', (req, res) => {
           const cell = d.statusPorColaborador && d.statusPorColaborador[col.id];
           if (!cell) {
             row[header] = 'T';
-          } else if (cell.tipo === 'FOLGA_DOMINGO') {
-            row[header] = 'DOM';
-          } else if (cell.tipo === 'FOLGA_FIXA') {
-            row[header] = 'FOLGA';
+          } else if (cell.tipo === 'FOLGA_DOMINGO' || cell.tipo === 'FOLGA_FIXA') {
+            row[header] = 'F';
           } else {
             row[header] = 'T';
           }
