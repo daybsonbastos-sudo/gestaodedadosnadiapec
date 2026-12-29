@@ -3698,6 +3698,7 @@ async function loadEscalaData() {
   const countEl = document.getElementById('escalaSalvasCount');
   if (countEl) countEl.textContent = escalaSalvas.length;
 
+  popularSeletorEscalaBaseContinuidade(true);
   renderEscalaColaboradores();
   renderEscalaCoberturas();
   atualizarPreviewPeriodoEscala();
@@ -3705,9 +3706,159 @@ async function loadEscalaData() {
   if (window.lucide) window.lucide.createIcons();
 }
 
-function criarObjetoColaborador(nome = '', funcao = '') {
+function popularSeletorEscalaBaseContinuidade(sugerirDataInicial = false) {
+  const sel = document.getElementById('escalaBaseContinuidadeSelect');
+  if (!sel) return;
+
+  const valorAnterior = sel.value;
+  const ordenadas = [...(escalaSalvas || [])]
+    .filter(e => e && e.dataFim && Array.isArray(e.dias) && e.dias.length > 0)
+    .sort((a, b) => String(b.dataFim || '').localeCompare(String(a.dataFim || '')));
+
+  sel.innerHTML = `<option value="">Sem escala base (iniciar do zero)</option>` +
+    ordenadas.map(e => `<option value="${e.id}">${escapeHtmlAttr(e.titulo)} [até ${formatBRDate(e.dataFim)}]</option>`).join('');
+
+  if (valorAnterior && ordenadas.some(e => e.id === valorAnterior)) {
+    sel.value = valorAnterior;
+  } else if (ordenadas.length > 0) {
+    sel.value = ordenadas[0].id;
+  }
+
+  onEscalaBaseContinuidadeChange(sugerirDataInicial);
+}
+
+function onEscalaBaseContinuidadeChange(sugerirDataInicial = true) {
+  const sel = document.getElementById('escalaBaseContinuidadeSelect');
+  const infoEl = document.getElementById('escalaBaseContinuidadeInfo');
+  const btnVer = document.getElementById('btnVerEditarEscalaBase');
+  const dtInput = document.getElementById('escalaDataInicio');
+
+  const baseId = sel ? sel.value : '';
+  const escalaBase = (escalaSalvas || []).find(e => e.id === baseId);
+
+  if (!escalaBase) {
+    if (btnVer) btnVer.classList.add('hidden');
+    if (infoEl) {
+      infoEl.innerHTML = 'Nenhuma escala base selecionada — a escala será gerada iniciando um novo ciclo do zero.';
+    }
+    if (sugerirDataInicial && dtInput && !dtInput.value) {
+      const hoje = new Date();
+      const diffSegunda = (8 - hoje.getDay()) % 7;
+      const proxSegunda = addDaysLocal(hoje, diffSegunda === 0 ? 0 : diffSegunda);
+      dtInput.value = formatLocalISODate(proxSegunda);
+      atualizarPreviewPeriodoEscala();
+    }
+    return;
+  }
+
+  if (btnVer) btnVer.classList.remove('hidden');
+
+  const diaSeguinte = formatLocalISODate(addDaysLocal(parseLocalISODate(escalaBase.dataFim), 1));
+  if (sugerirDataInicial && dtInput) {
+    dtInput.value = diaSeguinte;
+    atualizarPreviewPeriodoEscala();
+  }
+
+  // Resumo dos domingos da escala base
+  const ultDom = [...(escalaBase.dias || [])].reverse().find(d => d.diaSemana === 0);
+  const qtdFolgouUltDom = ultDom
+    ? Object.values(ultDom.statusPorColaborador || {}).filter(c => c && (c.tipo === 'FOLGA_DOMINGO' || c.tipo === 'FOLGA_FIXA')).length
+    : 0;
+
+  if (infoEl) {
+    infoEl.innerHTML = `Usando <strong>${escapeHtmlAttr(escalaBase.titulo)}</strong> (${formatBRDate(escalaBase.dataInicio)} a ${formatBRDate(escalaBase.dataFim)}). Continuidade sugerida a partir de <strong class="text-cyan-300">${formatBRDate(diaSeguinte)}</strong> — quem trabalhou em <strong>${ultDom ? formatBRDate(ultDom.data) : 'último domingo'}</strong> terá folga prevista no próximo domingo, e os ${qtdFolgouUltDom} que folgaram intercalam para o seguinte.`;
+  }
+}
+
+function visualizarEscalaBaseSelecionada() {
+  const sel = document.getElementById('escalaBaseContinuidadeSelect');
+  if (!sel || !sel.value) return;
+  carregarEscalaSalva(sel.value);
+}
+
+function normNomeEscala(str) {
+  return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+function extrairContextoHistoricoBase(escalaBase, dataInicioNova, colaboradores) {
+  if (!escalaBase || !Array.isArray(escalaBase.dias) || escalaBase.dias.length === 0) return null;
+
+  const diasOrdenados = [...escalaBase.dias]
+    .filter(d => d.data < dataInicioNova)
+    .sort((a, b) => a.data.localeCompare(b.data));
+
+  if (diasOrdenados.length === 0) return null;
+
+  const baseResumo = Array.isArray(escalaBase.resumoColaboradores) ? escalaBase.resumoColaboradores : [];
+  const porColId = {};
+
+  const ultimoDiaBase = diasOrdenados[diasOrdenados.length - 1];
+  const gapDias = Math.round((parseLocalISODate(dataInicioNova) - parseLocalISODate(ultimoDiaBase.data)) / (1000 * 60 * 60 * 24)) - 1;
+
+  // Último domingo registrado na escala base
+  const ultimoDomingoBase = [...diasOrdenados].reverse().find(d => d.diaSemana === 0);
+
+  colaboradores.forEach(col => {
+    // Localizar o colaborador correspondente na escala base (por id, chapa ou nome normalizado)
+    const match = baseResumo.find(b =>
+      b.id === col.id ||
+      (col.chapa && b.chapa && String(col.chapa).trim() === String(b.chapa).trim()) ||
+      (normNomeEscala(b.nome) && normNomeEscala(b.nome) === normNomeEscala(col.nome))
+    );
+    if (!match) return;
+
+    // 1. Dias consecutivos trabalhados terminando na véspera da nova escala (apenas se contígua, gapDias === 0)
+    let streakInicial = 0;
+    if (gapDias === 0) {
+      for (let i = diasOrdenados.length - 1; i >= 0; i--) {
+        const cell = diasOrdenados[i].statusPorColaborador && diasOrdenados[i].statusPorColaborador[match.id];
+        const ehFolga = cell && (cell.tipo === 'FOLGA_DOMINGO' || cell.tipo === 'FOLGA_FIXA');
+        if (ehFolga) break;
+        streakInicial++;
+      }
+    }
+
+    // 2. Último domingo em que folgou na escala base
+    let ultimoDomingoFolgaISO = null;
+    for (let i = diasOrdenados.length - 1; i >= 0; i--) {
+      const d = diasOrdenados[i];
+      if (d.diaSemana !== 0) continue;
+      const cell = d.statusPorColaborador && d.statusPorColaborador[match.id];
+      if (cell && (cell.tipo === 'FOLGA_DOMINGO' || cell.tipo === 'FOLGA_FIXA')) {
+        ultimoDomingoFolgaISO = d.data;
+        break;
+      }
+    }
+
+    // 3. Verificar se folgou exatamente no último domingo da escala base
+    let folgouUltimoDomingoBase = false;
+    if (ultimoDomingoBase) {
+      const cellDom = ultimoDomingoBase.statusPorColaborador && ultimoDomingoBase.statusPorColaborador[match.id];
+      folgouUltimoDomingoBase = Boolean(cellDom && (cellDom.tipo === 'FOLGA_DOMINGO' || cellDom.tipo === 'FOLGA_FIXA'));
+    }
+
+    porColId[col.id] = {
+      baseColId: match.id,
+      streakInicial,
+      ultimoDomingoFolgaISO,
+      folgouUltimoDomingoBase,
+      ultimoDomingoBaseISO: ultimoDomingoBase ? ultimoDomingoBase.data : null
+    };
+  });
+
+  return {
+    escalaBaseId: escalaBase.id,
+    escalaBaseTitulo: escalaBase.titulo,
+    dataFimBase: ultimoDiaBase.data,
+    gapDias,
+    porColId
+  };
+}
+
+function criarObjetoColaborador(nome = '', funcao = '', chapa = '') {
   return {
     id: 'col_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+    chapa,
     nome,
     funcao,
     folgaFixaPreferencial: 'auto', // 'auto' ou 1..6 (Seg..Sáb)
@@ -3893,6 +4044,12 @@ function renderEscalaColaboradores() {
     return `
     <tr class="hover:bg-[#111915] transition-colors">
       <td class="py-2 px-3 text-center text-gray-500 font-bold">${idx + 1}</td>
+      <td class="py-2 px-3">
+        <input type="text" id="escala_chapa_${c.id}" value="${escapeHtmlAttr(c.chapa || '')}"
+          oninput="atualizarColaboradorEscala('${c.id}', 'chapa', this.value)"
+          placeholder="Ex: 02448"
+          class="w-full bg-[#121915] border border-[#1f2b24] rounded-lg px-2 py-1.5 text-xs text-gray-300 font-mono placeholder-gray-600 focus:outline-none focus:border-cyan-500">
+      </td>
       <td class="py-2 px-3">
         <input type="text" id="escala_nome_${c.id}" value="${escapeHtmlAttr(c.nome)}"
           oninput="atualizarColaboradorEscala('${c.id}', 'nome', this.value)"
@@ -4099,14 +4256,16 @@ async function salvarColaboradoresEscala(mostrarAlerta = true) {
 }
 
 // =============================================================
-// MOTOR INTELIGENTE DE GERAÇÃO DE ESCALA (CLT)
-// - 1 folga fixa semanal (Seg a Sáb)
-// - 2 domingos de folga por mês (padrão) ou 1 domingo/mês (via checkbox)
-// - Máximo 6 dias consecutivos trabalhados (Art. 67 CLT / OJ 410 TST)
+// MOTOR INTELIGENTE DE GERAÇÃO DE ESCALA 5x2 (CLT)
+// - Continuidade a partir de escalas pré-existentes (dias trabalhados + último domingo)
+// - 2 folgas obrigatórias por semana (Segunda a Domingo — Escala 5x2)
+// - Intercalação automática de domingos (quem folgou num domingo trabalha no seguinte e folga no próximo)
+// - Máximo 6 dias consecutivos trabalhados (Art. 67 CLT / OJ 410 TST), inclusive na virada
 // - Alocação sem conflitos de cobertura ("quem cobre quem")
 // =============================================================
-function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo, labelPeriodo, domingosPorMesPadrao = 2) {
+function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo, labelPeriodo, domingosPorMesPadrao = 2, contextoBase = null) {
   const domPadrao = domingosPorMesPadrao === 1 ? 1 : 2;
+  const histPorCol = (contextoBase && contextoBase.porColId) ? contextoBase.porColId : {};
   function getDomingosMetaCol(col) {
     if (col.regraDomingo === '2' || col.regraDomingo === 'quinzenal') return 2;
     if (col.regraDomingo === '1') return 1;
@@ -4241,7 +4400,7 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
     });
   }
 
-  // 4. Alocar Domingos de Folga (Mínimo 1 domingo/mês por colaborador ou quinzenal Art. 386 CLT)
+  // 4. Alocar Domingos de Folga (Intercalando automaticamente a partir do último domingo da escala base!)
   const domingosTodos = todosDias
     .map((d, idxDia) => ({ ...d, idxDia }))
     .filter(d => d.diaSemana === 0)
@@ -4257,129 +4416,123 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
   const folgasDomingoPorData = {};
   domingosTodos.forEach(d => { folgasDomingoPorData[d.data] = new Set(); });
 
+  // Inicializar ultimoDomingoAlocadoIdx com base no histórico real da escala pré-existente!
   const ultimoDomingoAlocadoIdx = {};
-  colaboradores.forEach(c => { ultimoDomingoAlocadoIdx[c.id] = -10; });
+  const paridadeIntercaladaBase = {}; // 0 = folga nos domingos pares (0,2,4...), 1 = folga nos ímpares (1,3,5...)
+  const primeiroDomPeriodoDt = domingosTodos.length > 0 ? parseLocalISODate(domingosTodos[0].data) : null;
+
+  colaboradores.forEach(c => {
+    const hist = histPorCol[c.id];
+    if (hist && hist.ultimoDomingoFolgaISO && primeiroDomPeriodoDt) {
+      const diffDias = Math.round((primeiroDomPeriodoDt - parseLocalISODate(hist.ultimoDomingoFolgaISO)) / (1000 * 60 * 60 * 24));
+      const diffSemanas = Math.round(diffDias / 7);
+      // Ex: folgou 03/01 e próximo dom é 10/01 -> diffSemanas = 1 -> ultimoDomingoAlocadoIdx = -1 -> próximo previsto = idxDom 1 (17/01)
+      // Ex: folgou 27/12 e próximo dom é 10/01 -> diffSemanas = 2 -> ultimoDomingoAlocadoIdx = -2 -> próximo previsto = idxDom 0 (10/01)
+      ultimoDomingoAlocadoIdx[c.id] = -Math.max(1, diffSemanas);
+      paridadeIntercaladaBase[c.id] = ((diffSemanas % 2) === 0) ? 0 : 1;
+    } else if (hist && hist.ultimoDomingoBaseISO && primeiroDomPeriodoDt) {
+      // Estava na escala base mas não folgou em nenhum domingo dela -> prioridade máxima no 1º domingo (paridade 0)
+      ultimoDomingoAlocadoIdx[c.id] = -4;
+      paridadeIntercaladaBase[c.id] = 0;
+    } else {
+      ultimoDomingoAlocadoIdx[c.id] = -10;
+      paridadeIntercaladaBase[c.id] = null;
+    }
+  });
 
   const mesesOrdenados = Object.keys(domingosPorMes).sort();
   const totalDomingosPeriodo = domingosTodos.length;
 
-  mesesOrdenados.forEach((ym) => {
-    const domsMes = domingosPorMes[ym];
-    // Se o período tem apenas 1-2 semanas no total (menos de 3 domingos), distribuímos de forma justa sem conflito
-    const ehMesCompletoOuPrincipal = domsMes.length >= 3 || mesesOrdenados.length === 1;
-
-    // Lista de alocações necessárias neste mês
-    const colsOrdenados = [...colaboradores].sort((a, b) => {
-      // Prioriza quem precisa de 2 domingos/mês, depois maior grau de conflito, depois quem está há mais tempo sem domingo
-      const qa = getDomingosMetaCol(a);
-      const qb = getDomingosMetaCol(b);
-      if (qa !== qb) return qb - qa;
-      const ga = adj[a.id].size;
-      const gb = adj[b.id].size;
-      if (ga !== gb) return gb - ga;
-      return ultimoDomingoAlocadoIdx[a.id] - ultimoDomingoAlocadoIdx[b.id];
+  // 4A. Alocação contínua intercalada (domingo sim / domingo não) para colaboradores com regra de 2 domingos/mês
+  const cols2Dom = [...colaboradores]
+    .filter(c => getDomingosMetaCol(c) >= 2)
+    .sort((a, b) => {
+      // Quem tem histórico de domingo na escala base primeiro, depois maior grau de conflito
+      const ha = paridadeIntercaladaBase[a.id] !== null ? 1 : 0;
+      const hb = paridadeIntercaladaBase[b.id] !== null ? 1 : 0;
+      if (ha !== hb) return hb - ha;
+      return adj[b.id].size - adj[a.id].size;
     });
 
-    colsOrdenados.forEach(col => {
-      const metaDom = getDomingosMetaCol(col);
-      let alvoDomingos = 0;
+  cols2Dom.forEach(col => {
+    if (domingosTodos.length === 0) return;
 
-      if (metaDom >= 2) {
-        // Regra de 2 domingos de folga por mês (alternados)
-        if (domsMes.length >= 4) {
-          alvoDomingos = 2;
-        } else if (domsMes.length === 3) {
-          alvoDomingos = 2;
-        } else if (domsMes.length === 2) {
-          alvoDomingos = 1;
-        } else if (domsMes.length === 1) {
-          const primeiroDomIdx = domsMes[0].idxDom;
-          if (mesesOrdenados.length === 1 || (primeiroDomIdx - ultimoDomingoAlocadoIdx[col.id] >= 2)) {
-            alvoDomingos = 1;
+    // Testar paridade 0 (domingos 0, 2, 4...) vs paridade 1 (domingos 1, 3, 5...)
+    const opcoesParidade = [0, 1].map(par => {
+      const domsPar = domingosTodos.filter(d => (d.idxDom % 2) === par);
+      let conflitos = 0;
+      let mesmaFuncao = 0;
+      let cargaTotal = 0;
+      const fNorm = String(col.funcao || '').trim().toLowerCase();
+
+      domsPar.forEach(d => {
+        adj[col.id].forEach(vizId => {
+          if (folgasDomingoPorData[d.data].has(vizId)) conflitos++;
+        });
+        folgasDomingoPorData[d.data].forEach(cid => {
+          if (fNorm && String(colById[cid]?.funcao || '').trim().toLowerCase() === fNorm) {
+            mesmaFuncao++;
           }
-        }
-      } else {
-        // Regra de 1 domingo de folga por mês (mínimo CLT)
+        });
+        cargaTotal += folgasDomingoPorData[d.data].size;
+      });
+
+      // Respeitar a intercalação histórica da escala base!
+      const quebraHistorico = (paridadeIntercaladaBase[col.id] !== null && paridadeIntercaladaBase[col.id] !== par) ? 1 : 0;
+      // Também evitar colar no último domingo da escala base (se folgou em 03/01, idxDom 0 seria seguido!)
+      const coladoNaBase = (domsPar.length > 0 && (domsPar[0].idxDom - ultimoDomingoAlocadoIdx[col.id]) <= 1) ? 1 : 0;
+
+      return { par, domsPar, conflitos, coladoNaBase, quebraHistorico, mesmaFuncao, cargaTotal };
+    });
+
+    opcoesParidade.sort((a, b) => {
+      if (a.conflitos !== b.conflitos) return a.conflitos - b.conflitos;
+      if (a.coladoNaBase !== b.coladoNaBase) return a.coladoNaBase - b.coladoNaBase;
+      if (a.quebraHistorico !== b.quebraHistorico) return a.quebraHistorico - b.quebraHistorico;
+      if (a.mesmaFuncao !== b.mesmaFuncao) return a.mesmaFuncao - b.mesmaFuncao;
+      return a.cargaTotal - b.cargaTotal;
+    });
+
+    const melhorOp = opcoesParidade[0];
+    melhorOp.domsPar.forEach(d => {
+      folgasDomingoPorData[d.data].add(col.id);
+      if (d.idxDom > ultimoDomingoAlocadoIdx[col.id]) {
+        ultimoDomingoAlocadoIdx[col.id] = d.idxDom;
+      }
+    });
+  });
+
+  // 4B. Alocação mensal (mínimo 1 domingo/mês) para colaboradores com regra de 1 domingo/mês
+  const cols1Dom = [...colaboradores].filter(c => getDomingosMetaCol(c) < 2);
+  if (cols1Dom.length > 0) {
+    mesesOrdenados.forEach((ym) => {
+      const domsMes = domingosPorMes[ym];
+      const colsOrdenados = [...cols1Dom].sort((a, b) => {
+        const ga = adj[a.id].size;
+        const gb = adj[b.id].size;
+        if (ga !== gb) return gb - ga;
+        return ultimoDomingoAlocadoIdx[a.id] - ultimoDomingoAlocadoIdx[b.id];
+      });
+
+      colsOrdenados.forEach(col => {
+        let alvoDomingos = 0;
         if (domsMes.length >= 3) {
           alvoDomingos = 1;
         } else if (mesesOrdenados.length === 1) {
-          alvoDomingos = 1;
+          // Período curto (1-2 semanas): só folga se não folgou no último domingo da escala base
+          if (domsMes[0].idxDom - ultimoDomingoAlocadoIdx[col.id] >= 2) alvoDomingos = 1;
         } else {
           const primeiroDomIdx = domsMes[0].idxDom;
           if (primeiroDomIdx - ultimoDomingoAlocadoIdx[col.id] >= 3) {
             alvoDomingos = 1;
           }
         }
-      }
 
-      // Se precisa de 2 domingos no mês e há >= 3 domingos, avalia pares alternados (ex: 1º e 3º, ou 2º e 4º)
-      if (alvoDomingos === 2 && domsMes.length >= 3) {
-        const pares = [];
-        for (let i = 0; i < domsMes.length; i++) {
-          for (let j = i + 1; j < domsMes.length; j++) {
-            const d1 = domsMes[i];
-            const d2 = domsMes[j];
-            let conflitos = 0;
-            adj[col.id].forEach(vizId => {
-              if (folgasDomingoPorData[d1.data].has(vizId)) conflitos++;
-              if (folgasDomingoPorData[d2.data].has(vizId)) conflitos++;
-            });
-
-            const fNorm = String(col.funcao || '').trim().toLowerCase();
-            let mesmaFuncao = 0;
-            [d1, d2].forEach(dx => {
-              folgasDomingoPorData[dx.data].forEach(cid => {
-                if (fNorm && String(colById[cid]?.funcao || '').trim().toLowerCase() === fNorm) {
-                  mesmaFuncao++;
-                }
-              });
-            });
-
-            const totalNosDoms = folgasDomingoPorData[d1.data].size + folgasDomingoPorData[d2.data].size;
-            // Evitar domingos seguidos dentro do mês (j - i === 1) e evitar colar no último domingo do mês anterior
-            const seguidoNoMes = (j - i) === 1 ? 100 : 0;
-            const coladoMesAnterior = (d1.idxDom - ultimoDomingoAlocadoIdx[col.id]) <= 1 ? 50 : 0;
-            // Preferir espaçamento quinzenal exato (2 semanas = índice diferença 2)
-            const desvioQuinzenal = Math.abs((j - i) - 2);
-
-            pares.push({
-              d1,
-              d2,
-              conflitos,
-              seguidoNoMes,
-              coladoMesAnterior,
-              mesmaFuncao,
-              totalNosDoms,
-              desvioQuinzenal
-            });
-          }
-        }
-
-        pares.sort((a, b) => {
-          if (a.conflitos !== b.conflitos) return a.conflitos - b.conflitos;
-          if (a.seguidoNoMes !== b.seguidoNoMes) return a.seguidoNoMes - b.seguidoNoMes;
-          if (a.coladoMesAnterior !== b.coladoMesAnterior) return a.coladoMesAnterior - b.coladoMesAnterior;
-          if (a.mesmaFuncao !== b.mesmaFuncao) return a.mesmaFuncao - b.mesmaFuncao;
-          if (a.totalNosDoms !== b.totalNosDoms) return a.totalNosDoms - b.totalNosDoms;
-          return a.desvioQuinzenal - b.desvioQuinzenal;
-        });
-
-        const melhorPar = pares[0];
-        if (melhorPar) {
-          folgasDomingoPorData[melhorPar.d1.data].add(col.id);
-          folgasDomingoPorData[melhorPar.d2.data].add(col.id);
-          if (melhorPar.d2.idxDom > ultimoDomingoAlocadoIdx[col.id]) {
-            ultimoDomingoAlocadoIdx[col.id] = melhorPar.d2.idxDom;
-          }
-        }
-      } else {
         const escolhidosNoMes = new Set();
-        const escolhidosIdxNoMes = [];
         for (let k = 0; k < alvoDomingos; k++) {
           const candidatos = domsMes.filter(d => !escolhidosNoMes.has(d.data));
           if (candidatos.length === 0) break;
 
-          // Avaliar cada domingo candidato
           const scored = candidatos.map(d => {
             let conflitosCobertura = 0;
             adj[col.id].forEach(vizId => {
@@ -4396,17 +4549,9 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
 
             const totalNoDom = folgasDomingoPorData[d.data].size;
             const distUltimo = d.idxDom - ultimoDomingoAlocadoIdx[col.id];
-            const adjacenteNoMes = escolhidosIdxNoMes.some(ix => Math.abs(ix - d.idxDom) <= 1);
-            const penalidadeSeguido = (distUltimo <= 1 || adjacenteNoMes) ? 10 : 0;
+            const penalidadeSeguido = distUltimo <= 1 ? 10 : 0;
 
-            return {
-              d,
-              conflitosCobertura,
-              penalidadeSeguido,
-              mesmaFuncao,
-              totalNoDom,
-              distUltimo
-            };
+            return { d, conflitosCobertura, penalidadeSeguido, mesmaFuncao, totalNoDom, distUltimo };
           });
 
           scored.sort((a, b) => {
@@ -4418,31 +4563,166 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
           });
 
           const melhor = scored[0];
-          if (totalDomingosPeriodo <= 2 && melhor.conflitosCobertura > 0) {
-            break;
-          }
+          if (totalDomingosPeriodo <= 2 && melhor.conflitosCobertura > 0) break;
 
           folgasDomingoPorData[melhor.d.data].add(col.id);
           escolhidosNoMes.add(melhor.d.data);
-          escolhidosIdxNoMes.push(melhor.d.idxDom);
           if (melhor.d.idxDom > ultimoDomingoAlocadoIdx[col.id]) {
             ultimoDomingoAlocadoIdx[col.id] = melhor.d.idxDom;
           }
         }
+      });
+    });
+  }
+
+  // 5. Alocar 2 Folgas por Semana (Segunda a Domingo — Escala 5x2 Real) respeitando streakInicial da base e coberturas!
+  const folgasSemanaPorData = {};
+  todosDias.forEach(d => { folgasSemanaPorData[d.data] = new Set(); });
+
+  // Agrupar todosDias em semanas (Segunda a Domingo)
+  const semanasGeracao = [];
+  let semAtual = [];
+  todosDias.forEach((d, idx) => {
+    if (idx > 0 && d.diaSemana === 1 && semAtual.length > 0) {
+      semanasGeracao.push(semAtual);
+      semAtual = [];
+    }
+    semAtual.push(d);
+  });
+  if (semAtual.length > 0) semanasGeracao.push(semAtual);
+
+  // Controlar dias consecutivos trabalhados acumulados ao fim de cada semana (iniciando com streakInicial da base!)
+  const streakFimSemana = {};
+  colaboradores.forEach(c => {
+    streakFimSemana[c.id] = (histPorCol[c.id] && histPorCol[c.id].streakInicial) ? histPorCol[c.id].streakInicial : 0;
+  });
+
+  semanasGeracao.forEach((diasSem) => {
+    const temDomNaSem = diasSem.some(d => d.diaSemana === 0);
+    const diasUteisSem = diasSem.filter(d => d.diaSemana !== 0);
+
+    // Ordenar por maior grau de conflito de cobertura para alocar primeiro
+    const colsSemOrd = [...colaboradores].sort((a, b) => adj[b.id].size - adj[a.id].size);
+
+    colsSemOrd.forEach(col => {
+      const domDaSem = diasSem.find(d => d.diaSemana === 0);
+      const folgaNoDom = Boolean(domDaSem && folgasDomingoPorData[domDaSem.data]?.has(col.id));
+      const folgaFixaDia = folgaFixaMap[col.id];
+      const streakAntes = streakFimSemana[col.id] || 0;
+
+      // Quantas folgas em dias úteis (Seg..Sáb) esta semana precisa para fechar 2 folgas na semana (5x2)?
+      let folgasUteisAlvo = 1;
+      if (diasSem.length >= 7) {
+        folgasUteisAlvo = folgaNoDom ? 1 : 2;
+      } else if (diasSem.length >= 5) {
+        folgasUteisAlvo = folgaNoDom ? 1 : Math.min(2, diasUteisSem.length);
+      } else {
+        // Semana parcial curta (< 5 dias): aplica folga fixa se o dia existir na janela
+        folgasUteisAlvo = diasUteisSem.some(d => d.diaSemana === folgaFixaDia) ? 1 : 0;
       }
+
+      const escolhidosSem = new Set();
+
+      // 1ª folga útil: folga fixa semanal (se presente e não violar >6 dias seguidos com streakAntes)
+      const diaFixoObj = diasUteisSem.find(d => d.diaSemana === folgaFixaDia);
+      if (folgasUteisAlvo >= 1 && diaFixoObj) {
+        const idxFixo = diasSem.indexOf(diaFixoObj);
+        // Se só vai ter 1 folga útil e o dia fixo já estouraria 6 dias consecutivos com streakAntes, desloca apenas nesta 1ª semana
+        if (folgasUteisAlvo === 1 && (streakAntes + idxFixo > 6)) {
+          const maxIdxSeguro = Math.max(0, 6 - streakAntes);
+          const seguro = diasUteisSem
+            .filter(d => diasSem.indexOf(d) <= maxIdxSeguro)
+            .sort((a, b) => {
+              let ca = 0, cb = 0;
+              adj[col.id].forEach(v => {
+                if (folgasSemanaPorData[a.data].has(v)) ca++;
+                if (folgasSemanaPorData[b.data].has(v)) cb++;
+              });
+              if (ca !== cb) return ca - cb;
+              return folgasSemanaPorData[a.data].size - folgasSemanaPorData[b.data].size;
+            })[0];
+          if (seguro) {
+            escolhidosSem.add(seguro.data);
+            folgasSemanaPorData[seguro.data].add(col.id);
+          }
+        } else {
+          escolhidosSem.add(diaFixoObj.data);
+          folgasSemanaPorData[diaFixoObj.data].add(col.id);
+        }
+      }
+
+      // Se ainda precisa de folga compensatória (semana 5x2 em que trabalha no domingo -> 2ª folga em Seg..Sáb)
+      while (escolhidosSem.size < folgasUteisAlvo) {
+        const candidatos = diasUteisSem.filter(d => !escolhidosSem.has(d.data));
+        if (candidatos.length === 0) break;
+
+        const avaliados = candidatos.map(cand => {
+          // Simular o maior streak de trabalho nesta semana escolhendo 'cand'
+          let s = streakAntes;
+          let maxS = streakAntes;
+          diasSem.forEach(dx => {
+            const isF = (dx.diaSemana === 0 && folgaNoDom) || escolhidosSem.has(dx.data) || dx.data === cand.data;
+            if (isF) s = 0;
+            else {
+              s++;
+              if (s > maxS) maxS = s;
+            }
+          });
+          // Penalizar se estourar 6 dias consecutivos ou se terminar a semana com streak muito alto (> 4)
+          const estoura6 = maxS > 6 ? 100 : 0;
+          const streakFinalAlto = s >= 5 ? 20 : 0;
+
+          let conflitos = 0;
+          adj[col.id].forEach(v => {
+            if (folgasSemanaPorData[cand.data].has(v)) conflitos++;
+          });
+
+          const fNorm = String(col.funcao || '').trim().toLowerCase();
+          let mesmaFuncao = 0;
+          folgasSemanaPorData[cand.data].forEach(cid => {
+            if (fNorm && String(colById[cid]?.funcao || '').trim().toLowerCase() === fNorm) mesmaFuncao++;
+          });
+
+          const totalNoDia = folgasSemanaPorData[cand.data].size;
+          return { cand, estoura6, conflitos, maxS, streakFinalAlto, mesmaFuncao, totalNoDia };
+        });
+
+        avaliados.sort((a, b) => {
+          if (a.estoura6 !== b.estoura6) return a.estoura6 - b.estoura6;
+          if (a.conflitos !== b.conflitos) return a.conflitos - b.conflitos;
+          if (a.streakFinalAlto !== b.streakFinalAlto) return a.streakFinalAlto - b.streakFinalAlto;
+          if (a.mesmaFuncao !== b.mesmaFuncao) return a.mesmaFuncao - b.mesmaFuncao;
+          if (a.totalNoDia !== b.totalNoDia) return a.totalNoDia - b.totalNoDia;
+          return a.maxS - b.maxS;
+        });
+
+        const melhorCand = avaliados[0].cand;
+        escolhidosSem.add(melhorCand.data);
+        folgasSemanaPorData[melhorCand.data].add(col.id);
+      }
+
+      // Atualizar streakFimSemana para a próxima semana
+      let sFinal = streakAntes;
+      diasSem.forEach(dx => {
+        const isF = (dx.diaSemana === 0 && folgaNoDom) || escolhidosSem.has(dx.data);
+        if (isF) sFinal = 0;
+        else sFinal++;
+      });
+      streakFimSemana[col.id] = sFinal;
     });
   });
 
-  // 5. Construir o calendário diário completo + Coberturas + Auditoria CLT
+  // 6. Construir o calendário diário completo + Coberturas + Auditoria CLT (considerando streakInicial da base!)
   const alertasCLT = [];
   let totalConflitosCobertura = 0;
   let totalDomingosDistribuido = 0;
 
   const statsCol = {};
   colaboradores.forEach(c => {
+    const sIni = (histPorCol[c.id] && histPorCol[c.id].streakInicial) ? histPorCol[c.id].streakInicial : 0;
     statsCol[c.id] = {
-      consecutivosAtual: 0,
-      maxDiasConsecutivos: 0,
+      consecutivosAtual: sIni,
+      maxDiasConsecutivos: sIni,
       totalFolgasFixas: 0,
       totalDomingosFolga: 0,
       datasDomingos: [],
@@ -4458,7 +4738,7 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
     colaboradores.forEach(c => {
       const st = statsCol[c.id];
       const ehFolgaDomingo = d.diaSemana === 0 && folgasDomingoPorData[d.data]?.has(c.id);
-      const ehFolgaFixa = d.diaSemana !== 0 && folgaFixaMap[c.id] === d.diaSemana;
+      const ehFolgaSemana = d.diaSemana !== 0 && folgasSemanaPorData[d.data]?.has(c.id);
 
       if (ehFolgaDomingo) {
         statusPorColaborador[c.id] = { tipo: 'FOLGA_DOMINGO', cobrindoNomes: [], conflito: null };
@@ -4468,7 +4748,7 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
         st.datasDomingos.push(formatBRDate(d.data));
         st.domingosPorMes[d.mesAno] = (st.domingosPorMes[d.mesAno] || 0) + 1;
         totalDomingosDistribuido++;
-      } else if (ehFolgaFixa) {
+      } else if (ehFolgaSemana) {
         statusPorColaborador[c.id] = { tipo: 'FOLGA_FIXA', cobrindoNomes: [], conflito: null };
         emFolgaIds.add(c.id);
         st.consecutivosAtual = 0;
@@ -4530,7 +4810,7 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
     };
   });
 
-  // 6. Montar resumo por colaborador e auditoria final
+  // 7. Montar resumo por colaborador e auditoria final
   let maxDiasConsecutivosGlobal = 0;
   let todosCumpremDomingo = true;
   const mesesCompletos = mesesOrdenados.filter(ym => (domingosPorMes[ym] || []).length >= 3);
@@ -4545,9 +4825,7 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
     let cumpreDomingoMinimo = true;
     mesesCompletos.forEach(ym => {
       const qtd = st.domingosPorMes[ym] || 0;
-      const domsDisp = (domingosPorMes[ym] || []).length;
-      const metaMes = domsDisp >= 4 ? metaDom : Math.min(metaDom, 1);
-      if (qtd < metaMes) {
+      if (qtd < 1) {
         cumpreDomingoMinimo = false;
         todosCumpremDomingo = false;
       }
@@ -4558,6 +4836,7 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
 
     return {
       id: c.id,
+      chapa: c.chapa || '',
       nome: c.nome,
       funcao: c.funcao || '-',
       regraDomingo: c.regraDomingo || 'padrao',
@@ -4574,14 +4853,17 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
     };
   });
 
-  if (totalConflitosCobertura > 0) {
-    alertasCLT.push(`⚠️ <strong>Sugestão de Correção (Escala 5x2):</strong> Foram detectados <strong>${totalConflitosCobertura} conflito(s) de cobertura</strong> (marcados em vermelho). Na escala 5x2 com <strong>${domPadrao} domingo(s)/mês</strong>, cada folguista pode cobrir sem sobreposição nos domingos até <strong>${domPadrao === 2 ? 1 : 3} colega(s)</strong> (e até 5 na semana). Sugestão: redistribua os substitutos na Etapa 2, altere folgas fixas manuais iguais ou selecione "1 Domingo de folga por mês".`);
+  if (contextoBase && contextoBase.escalaBaseTitulo) {
+    alertasCLT.push(`🔗 <strong>Continuidade aplicada:</strong> Baseada em <strong>${escapeHtmlAttr(contextoBase.escalaBaseTitulo)}</strong> (encerrada em ${formatBRDate(contextoBase.dataFimBase)}). Os domingos de folga foram intercalados automaticamente e os dias trabalhados na virada foram respeitados.`);
   }
-  if (totalDomingosPeriodo <= 2) {
+  if (totalConflitosCobertura > 0) {
+    alertasCLT.push(`⚠️ <strong>Sugestão de Correção (Escala 5x2):</strong> Foram detectados <strong>${totalConflitosCobertura} conflito(s) de cobertura</strong> (marcados em vermelho). Na escala 5x2 com <strong>${domPadrao} domingo(s)/mês</strong>, cada folguista pode cobrir sem sobreposição nos domingos até <strong>${domPadrao === 2 ? 1 : 3} colega(s)</strong> (e até 5 na semana). Sugestão: redistribua os substitutos na Etapa 2 ou selecione "1 Domingo de folga por mês".`);
+  }
+  if (totalDomingosPeriodo <= 2 && !contextoBase) {
     alertasCLT.push(`ℹ️ <strong>Informativo (Escala 5x2):</strong> O período selecionado tem apenas <strong>${totalDomingosPeriodo} domingo(s)</strong> (${labelPeriodo}). Para visualizar o ciclo completo da escala 5x2 com <strong>${domPadrao} domingo(s) de folga por mês</strong>, gere escalas de <strong>1 mês (4 semanas) ou mais</strong>.`);
   }
   if (maxDiasConsecutivosGlobal > 6) {
-    alertasCLT.push(`⚠️ <strong>Atenção Escala 5x2 / CLT:</strong> algum colaborador atingiu ${maxDiasConsecutivosGlobal} dias consecutivos trabalhados (acima do limite legal de descanso semanal remunerado). Ajuste a folga fixa semanal.`);
+    alertasCLT.push(`⚠️ <strong>Atenção Escala 5x2 / CLT:</strong> algum colaborador atingiu ${maxDiasConsecutivosGlobal} dias consecutivos trabalhados (acima do limite legal). Use "Editar Semana (Urgência)" para ajustar.`);
   }
 
   return {
@@ -4591,6 +4873,8 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
     dataFim,
     labelPeriodo,
     domingosPorMesConfig: domPadrao,
+    escalaBaseUsadaId: contextoBase ? contextoBase.escalaBaseId : null,
+    escalaBaseUsadaTitulo: contextoBase ? contextoBase.escalaBaseTitulo : null,
     totalDias: todosDias.length,
     criadoEm: new Date().toISOString(),
     criadoPor: currentUser ? currentUser.name : 'Gestor',
@@ -4610,7 +4894,7 @@ function construirEscalaCLTAlgoritmo(colaboradores, dataInicio, dataFim, titulo,
 
 async function gerarEscalaCLT() {
   const validos = escalaColaboradores
-    .map(c => ({ ...c, nome: (c.nome || '').trim(), funcao: (c.funcao || '').trim() }))
+    .map(c => ({ ...c, chapa: (c.chapa || '').trim(), nome: (c.nome || '').trim(), funcao: (c.funcao || '').trim() }))
     .filter(c => c.nome.length > 0);
 
   if (validos.length === 0) {
@@ -4626,11 +4910,16 @@ async function gerarEscalaCLT() {
 
   const periodo = calcularIntervaloPeriodoEscala();
   const tituloInput = document.getElementById('escalaTituloInput')?.value?.trim();
-  const titulo = tituloInput || `Escala ${periodo.labelPeriodo} (${formatBRDate(periodo.dataInicio)} a ${formatBRDate(periodo.dataFim)})`;
+  const titulo = tituloInput || `Escala 5x2 ${periodo.labelPeriodo} (${formatBRDate(periodo.dataInicio)} a ${formatBRDate(periodo.dataFim)})`;
 
   // Ler regra de domingos selecionada no checkbox (2 ou 1 domingo/mês)
   const domingosPorMes = document.getElementById('escalaCheck1Dom')?.checked ? 1 : 2;
   escalaDomingosPorMesPadrao = domingosPorMes;
+
+  // Extrair contexto histórico da escala base selecionada para continuidade & intercalação de domingos
+  const baseId = document.getElementById('escalaBaseContinuidadeSelect')?.value || '';
+  const escalaBaseObj = baseId ? (escalaSalvas || []).find(e => e.id === baseId) : null;
+  const contextoBase = escalaBaseObj ? extrairContextoHistoricoBase(escalaBaseObj, periodo.dataInicio, validos) : null;
 
   // Salvar colaboradores automaticamente em background
   escalaColaboradores = validos;
@@ -4638,7 +4927,7 @@ async function gerarEscalaCLT() {
   renderEscalaColaboradores();
   renderEscalaCoberturas();
 
-  escalaAtualGerada = construirEscalaCLTAlgoritmo(validos, periodo.dataInicio, periodo.dataFim, titulo, periodo.labelPeriodo, domingosPorMes);
+  escalaAtualGerada = construirEscalaCLTAlgoritmo(validos, periodo.dataInicio, periodo.dataFim, titulo, periodo.labelPeriodo, domingosPorMes, contextoBase);
   renderEscalaResultado();
 
   const resContainer = document.getElementById('escalaResultadoContainer');
@@ -4767,7 +5056,7 @@ function renderEscalaGrade() {
     <tr class="hover:bg-[#111a15] transition-colors">
       <td class="py-2 px-3 sticky left-0 z-10 bg-[#0e1411] border-r border-[#1f2b23]">
         <div class="font-bold text-white text-xs leading-tight">${escapeHtmlAttr(col.nome)}</div>
-        <div class="text-[10px] text-cyan-400">${escapeHtmlAttr(col.funcao)}</div>
+        <div class="text-[10px] text-cyan-400">${col.chapa ? `<span class="text-gray-400 font-mono mr-1">${escapeHtmlAttr(col.chapa)}</span>• ` : ''}${escapeHtmlAttr(col.funcao)}</div>
       </td>
       <td class="py-2 px-2 text-center border-r border-[#1f2b23] text-[10px] font-bold text-emerald-400">
         ${DIAS_SEMANA_CURTO[col.folgaFixaDia] || '-'}
@@ -4918,6 +5207,7 @@ async function salvarEscalaAtual() {
     escalaSalvas = data.escalasSalvas || [];
     const countEl = document.getElementById('escalaSalvasCount');
     if (countEl) countEl.textContent = escalaSalvas.length;
+    popularSeletorEscalaBaseContinuidade(false);
 
     alert('Escala salva com sucesso no banco de dados!');
   } catch (err) {
@@ -4998,6 +5288,7 @@ async function excluirEscalaSalva(id, titulo) {
     escalaSalvas = data.escalasSalvas || [];
     const countEl = document.getElementById('escalaSalvasCount');
     if (countEl) countEl.textContent = escalaSalvas.length;
+    popularSeletorEscalaBaseContinuidade(false);
     renderEscalasSalvasList();
     alert('Escala excluída com sucesso!');
   } catch (err) {

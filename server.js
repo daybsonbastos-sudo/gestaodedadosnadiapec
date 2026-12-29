@@ -2211,7 +2211,9 @@ app.get('/api/export/excel', async (req, res) => {
 // 9. MÓDULO DE ESCALA DE TRABALHO 5x2 (CLT - FOLGA FIXA + DOMINGOS)
 // -------------------------------------------------------------
 const ESCALA_SYS_ID = 'sys_escala_trabalho_v1';
+const ESCALA_BASE_ID = 'esc_base_pecuaria_2026_12_21';
 const DEFAULT_ESCALA_FUNCOES = [
+  'Pecuária',
   'Tratorista / Vagão',
   'Operador de Pá Carregadeira',
   'Vaqueiro / Ronda',
@@ -2225,6 +2227,152 @@ const DEFAULT_ESCALA_FUNCOES = [
   'Encarregado / Supervisor',
   'Portaria / Vigia'
 ];
+
+function buildEscalaBaseInicialPecuaria() {
+  // Quadro Base Pré-Existente: 21/12/2026 a 03/01/2027 (2 semanas completas - Escala 5x2)
+  const datas = [
+    { data: '2026-12-21', diaSemana: 1, mesAno: '2026-12' },
+    { data: '2026-12-22', diaSemana: 2, mesAno: '2026-12' },
+    { data: '2026-12-23', diaSemana: 3, mesAno: '2026-12' },
+    { data: '2026-12-24', diaSemana: 4, mesAno: '2026-12' },
+    { data: '2026-12-25', diaSemana: 5, mesAno: '2026-12' },
+    { data: '2026-12-26', diaSemana: 6, mesAno: '2026-12' },
+    { data: '2026-12-27', diaSemana: 0, mesAno: '2026-12' },
+    { data: '2026-12-28', diaSemana: 1, mesAno: '2026-12' },
+    { data: '2026-12-29', diaSemana: 2, mesAno: '2026-12' },
+    { data: '2026-12-30', diaSemana: 3, mesAno: '2026-12' },
+    { data: '2026-12-31', diaSemana: 4, mesAno: '2026-12' },
+    { data: '2027-01-01', diaSemana: 5, mesAno: '2027-01' },
+    { data: '2027-01-02', diaSemana: 6, mesAno: '2027-01' },
+    { data: '2027-01-03', diaSemana: 0, mesAno: '2027-01' }
+  ];
+
+  // Transcrição exata do Quadro de Horário de Trabalho · Confinamento · Escala 5x2 (21/12/2026 a 03/01/2027)
+  const baseRows = [
+    { id: 'col_02448', chapa: '02448', nome: 'NILSON GOMES DA CONCEICAO', funcao: 'Pecuária', seq: 'TTTTFFTTFTTTTF', fixaSug: 2 },
+    { id: 'col_02449', chapa: '02449', nome: 'GEISON VIEIRA FERREIRA', funcao: 'Pecuária', seq: 'FTTTTTFTTTFFTT', fixaSug: 1 },
+    { id: 'col_02438', chapa: '02438', nome: 'REGIVALDO DA SILVA OLIVEIRA', funcao: 'Pecuária', seq: 'TTTTFTFFTTTTFT', fixaSug: 1 },
+    { id: 'col_02133', chapa: '02133', nome: 'GEOVANE CONCEICAO DE LEMOS', funcao: 'Pecuária', seq: 'TTTFFTTTTTFTTF', fixaSug: 4 },
+    { id: 'col_02065', chapa: '02065', nome: 'ANTONIO PEDRO FERREIRA COSTA', funcao: 'Pecuária', seq: 'FTTTTTFTFTTFTT', fixaSug: 2 },
+    { id: 'col_02564', chapa: '02564', nome: 'ANTONIO CARLOS DE MORAIS SILVA', funcao: 'Pecuária', seq: 'TFTTFTTTTFTTTF', fixaSug: 3 },
+    { id: 'col_02212', chapa: '02212', nome: 'PAULO FERREIRA DE ABREU', funcao: 'Pecuária', seq: 'TTTFFTTTTTFTTF', fixaSug: 4 },
+    { id: 'col_02544', chapa: '02544', nome: 'DHEYMISON DE OLIVEIRA BARBOSA', funcao: 'Pecuária', seq: 'TTFTTTFTFTTFTT', fixaSug: 3 },
+    { id: 'col_02585', chapa: '02585', nome: 'ERINEUDE OLIVEIRA', funcao: 'Pecuária', seq: 'TTTTTFFTTTTFFT', fixaSug: 6 }
+  ];
+
+  const colaboradores = baseRows.map(r => ({
+    id: r.id,
+    chapa: r.chapa,
+    nome: r.nome,
+    funcao: r.funcao,
+    folgaFixaPreferencial: 'auto',
+    regraDomingo: 'padrao',
+    cobertoPorId: ''
+  }));
+
+  const fmtBR = iso => {
+    const [y, m, d] = iso.split('-');
+    return `${d}/${m}/${y}`;
+  };
+
+  const stats = {};
+  baseRows.forEach(r => {
+    stats[r.id] = { consec: 0, maxConsec: 0, fixas: 0, doms: 0, datasDom: [] };
+  });
+
+  const dias = datas.map((d, idx) => {
+    const statusPorColaborador = {};
+    const folgas = [];
+
+    baseRows.forEach(r => {
+      const ch = r.seq[idx];
+      const st = stats[r.id];
+      if (ch === 'F') {
+        const tipo = d.diaSemana === 0 ? 'FOLGA_DOMINGO' : 'FOLGA_FIXA';
+        statusPorColaborador[r.id] = { tipo, cobrindoNomes: [], conflito: null };
+        st.consec = 0;
+        if (tipo === 'FOLGA_DOMINGO') {
+          st.doms++;
+          st.datasDom.push(fmtBR(d.data));
+        } else {
+          st.fixas++;
+        }
+        folgas.push({
+          colId: r.id,
+          nome: r.nome,
+          funcao: r.funcao,
+          tipo,
+          cobertoPorId: null,
+          cobertoPorNome: null,
+          conflito: null
+        });
+      } else {
+        statusPorColaborador[r.id] = { tipo: 'TRABALHO', cobrindoNomes: [], conflito: null };
+        st.consec++;
+        if (st.consec > st.maxConsec) st.maxConsec = st.consec;
+      }
+    });
+
+    return {
+      data: d.data,
+      diaSemana: d.diaSemana,
+      mesAno: d.mesAno,
+      statusPorColaborador,
+      folgas
+    };
+  });
+
+  let maxConsecGlobal = 0;
+  let totalDoms = 0;
+  const resumoColaboradores = baseRows.map(r => {
+    const st = stats[r.id];
+    if (st.maxConsec > maxConsecGlobal) maxConsecGlobal = st.maxConsec;
+    totalDoms += st.doms;
+    return {
+      id: r.id,
+      chapa: r.chapa,
+      nome: r.nome,
+      funcao: r.funcao,
+      regraDomingo: 'padrao',
+      metaDomingosMes: 2,
+      folgaFixaDia: r.fixaSug,
+      cobertoPorId: null,
+      cobertoPorNome: null,
+      cobreNomes: [],
+      totalFolgasFixas: st.fixas,
+      totalDomingosFolga: st.doms,
+      datasDomingos: st.datasDom,
+      maxDiasConsecutivos: st.maxConsec,
+      cumpreDomingoMinimo: true
+    };
+  });
+
+  const escalaBase = {
+    id: ESCALA_BASE_ID,
+    titulo: 'Quadro Base Pecuária 5x2 (21/12/2026 a 03/01/2027)',
+    isBasePreexistente: true,
+    dataInicio: '2026-12-21',
+    dataFim: '2027-01-03',
+    labelPeriodo: '2 Semanas (Escalas Base)',
+    domingosPorMesConfig: 2,
+    totalDias: 14,
+    criadoEm: '2026-12-21T08:00:00.000Z',
+    criadoPor: 'Base Oficial Confinamento',
+    auditoria: {
+      maxDiasConsecutivos: maxConsecGlobal,
+      conformeOJ410: maxConsecGlobal <= 6,
+      todosCumpremDomingo: true,
+      totalDomingosDistribuido: totalDoms,
+      totalConflitosCobertura: 0,
+      conformeTotal: true,
+      alertas: []
+    },
+    resumoColaboradores,
+    dias
+  };
+
+  return { colaboradores, escalaBase };
+}
 
 async function loadEscalaStore() {
   let store = null;
@@ -2252,7 +2400,45 @@ async function loadEscalaStore() {
   if (!Array.isArray(store.escalasSalvas)) store.escalasSalvas = [];
   if (!Array.isArray(store.funcoes) || store.funcoes.length === 0) {
     store.funcoes = [...DEFAULT_ESCALA_FUNCOES];
+  } else if (!store.funcoes.some(f => String(f).toLowerCase() === 'pecuária')) {
+    store.funcoes.unshift('Pecuária');
   }
+
+  // Garantir que as duas escalas base pré-existentes (21/12/2026 a 03/01/2027) e seus colaboradores estejam presentes
+  if (!store.baseInicialRemovida) {
+    const { colaboradores: baseCols, escalaBase } = buildEscalaBaseInicialPecuaria();
+    let changed = false;
+
+    if (!store.escalasSalvas.some(e => e.id === ESCALA_BASE_ID)) {
+      store.escalasSalvas.push(escalaBase);
+      changed = true;
+    }
+
+    // Se ainda não há colaboradores cadastrados, carrega os 9 da escala base automaticamente
+    const nomesPreenchidos = store.colaboradores.filter(c => c && c.nome && c.nome.trim());
+    if (nomesPreenchidos.length === 0) {
+      store.colaboradores = baseCols;
+      changed = true;
+    } else {
+      // Faz merge apenas dos colaboradores da base que ainda não existem por nome/chapa
+      const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      baseCols.forEach(bc => {
+        const existe = store.colaboradores.some(c =>
+          (c.chapa && bc.chapa && String(c.chapa).trim() === String(bc.chapa).trim()) ||
+          norm(c.nome) === norm(bc.nome)
+        );
+        if (!existe) {
+          store.colaboradores.push(bc);
+          changed = true;
+        }
+      });
+    }
+
+    if (changed) {
+      await saveEscalaStore(store);
+    }
+  }
+
   return store;
 }
 
@@ -2261,6 +2447,7 @@ async function saveEscalaStore(store) {
     colaboradores: Array.isArray(store.colaboradores) ? store.colaboradores : [],
     escalasSalvas: Array.isArray(store.escalasSalvas) ? store.escalasSalvas : [],
     funcoes: Array.isArray(store.funcoes) && store.funcoes.length > 0 ? store.funcoes : [...DEFAULT_ESCALA_FUNCOES],
+    baseInicialRemovida: Boolean(store.baseInicialRemovida),
     updatedAt: new Date().toISOString()
   };
 
@@ -2370,6 +2557,9 @@ app.delete('/api/escala/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const store = await loadEscalaStore();
+    if (id === ESCALA_BASE_ID) {
+      store.baseInicialRemovida = true;
+    }
     store.escalasSalvas = store.escalasSalvas.filter(e => e.id !== id);
     const saved = await saveEscalaStore(store);
     res.json({ success: true, escalasSalvas: saved.escalasSalvas });
